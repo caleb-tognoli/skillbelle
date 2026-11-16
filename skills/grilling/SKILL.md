@@ -45,7 +45,7 @@ Raise each problem you find as a new question (same one-at-a-time loop), with yo
 
 ## When another skill runs it
 
-Other skills use this loop whenever they need decisions from the user, e.g. a `conduct` worker planning its batch, or `conduct` turning an idea into a plan. Then:
+Other skills use this loop whenever they need decisions from the user, e.g. a `conduct` worker planning its batch, or `conduct` turning backlog items into a plan. Then:
 
 - **The caller sets the scope.** Only grill on the decisions it hands you; record anything outside it as an open question for the caller instead of asking about it.
 - **Settled is settled.** Decisions the caller already recorded (a brief, a committed plan, an earlier review) are prerequisites, not questions. Reopen one only when a fact you found contradicts it, and say which fact.

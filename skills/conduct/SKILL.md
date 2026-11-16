@@ -14,13 +14,13 @@ You are the **orchestrator**, and you never write the plan's code yourself. You:
 
 The user plans each batch directly with its worker.
 
-Input: a plan file path, which steps to run, or numbers from the project's ideas board (`ideas` skill). If none is given, use the plan agreed in this conversation. If there's no clear numbered plan (including when you start from ideas), offer to build one with the user by running the **`grilling` skill** on the goal (for ideas, start from each idea's file, which holds its context and any decisions already made): its decision summary becomes the numbered steps, each with acceptance criteria and what's out of scope. Then carry on with **Set up**, which commits it.
+Input: a plan file path, which steps to run, or numbers from the project's backlog (`backlog` skill). If none is given, use the plan agreed in this conversation. If there's no clear numbered plan (including when you start from backlog items), offer to build one with the user by running the **`grilling` skill** on the goal (for backlog items, start from each item's file, which holds its context and any decisions already made): its decision summary becomes the numbered steps, each with acceptance criteria and what's out of scope. Then carry on with **Set up**, which commits it.
 
 Other skills this one relies on:
 - `grilling`: workers plan their batch with the user through it (`worker.md`).
 - `screenshots`: all e2e shots (`protocol.md`).
 - `cleanup`: each worker's teardown (**Clean up a worker**).
-- `ideas`: if the plan's steps come from ideas board numbers, keep their statuses current (**Merge**).
+- `backlog`: if the plan's steps come from backlog numbers, keep their statuses current (**Merge**).
 
 Files in this folder:
 - `protocol.md`: message tags, verification modes, screenshot rules. **Read it now.**
@@ -77,12 +77,12 @@ The brief contains:
 1. `Read <path>/worker.md first and follow it for this whole session; re-read it if your earlier context is summarized or lost. Plan the batch with the user by running the grilling skill, as worker.md describes.` Use the absolute path of this skill's folder (the directory that contains this SKILL.md).
 2. Your session id and the integration branch.
 3. The plan's repo path (committed, so it's already in the worker's worktree), and which of its steps this batch covers. Restate only the batch's goal, acceptance criteria and what's explicitly out of scope; the worker reads the full step text in the plan file.
-4. Context the worker can't find itself: decisions the user made, interfaces with other batches, relevant files and docs. For steps from ideas board numbers, the paths of those ideas' files (`ideas` skill), which hold their full context.
+4. Context the worker can't find itself: decisions the user made, interfaces with other batches, relevant files and docs. For steps from backlog numbers, the paths of those items' files (`backlog` skill), which hold their full context.
 5. Its ports, DB suffix and container prefix.
 6. The batches running in parallel and what they own, which it must not touch.
 7. The screenshots run folder. Say so if the batch is obviously tests only.
 
-Record each worker in the ledger. If its steps come from ideas board numbers, move those to in progress (`ideas` skill). Then tell the user, one line per worker with a link or name they can open, which sessions need them for planning.
+Record each worker in the ledger. If its steps come from backlog numbers, move those to in progress (`backlog` skill). Then tell the user, one line per worker with a link or name they can open, which sessions need them for planning.
 
 ## Review plans
 
@@ -145,12 +145,12 @@ When a batch is ready in your view, it's ready for the user's review, not for me
 
    Otherwise, report the merge in one line.
 6. Update the ledger, and start the batches whose dependencies are now merged.
-7. If the batch's steps come from ideas board numbers, move them to done with the merge commit as `ref`, as the `ideas` skill describes.
+7. If the batch's steps come from backlog numbers, move them to done with the merge commit as `ref`, as the `backlog` skill describes.
 
 ## Clean up a worker
 
 1. Send: `[CLEANUP] Run the cleanup skill now with "--from-parent". Your branch is merged into <integration>. Clean up everything you and your sub-sessions created, do NOT archive yourself, and finish with a short report of what you removed and skipped.`
-2. If it answers with `[BLOCKED]` and a list of loose ends (cleanup's step 0), settle each one first. Decide yourself where the plan and the user's earlier answers already settle it, and ask the user otherwise. The options: fix it in the worker (then test and merge again as usual), put it on the ideas board, or drop it. Send the decisions back, and the worker carries on with cleanup.
+2. If it answers with `[BLOCKED]` and a list of loose ends (cleanup's step 0), settle each one first. Decide yourself where the plan and the user's earlier answers already settle it, and ask the user otherwise. The options: fix it in the worker (then test and merge again as usual), put it on the backlog, or drop it. Send the decisions back, and the worker carries on with cleanup.
 3. When its report arrives:
    - Archive the worker session, with reason "batch merged" (or ask the user to, if you can't).
    - Remove its worktree (its `cwd` from the session list) and branch now that its process is gone. Archiving alone often leaves the folder, because the app parks it for reuse:

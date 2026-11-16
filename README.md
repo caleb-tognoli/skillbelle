@@ -6,15 +6,16 @@ Personal [Agent Skills](https://agentskills.io/specification) that work with any
 |---|---|---|
 | [`screenshots`](skills/screenshots/SKILL.md) | Saves on-disk screenshots of a running web app to `~/skillbelle/screenshots/` with a shared headless-Edge runner that never leaks browsers. | Windows, Microsoft Edge, Node.js 22+ |
 | [`conduct`](skills/conduct/SKILL.md) | Runs an implementation plan as an orchestrator: batches → one worker session per batch (own worktree and branch) → plan review → test → user review → local merge → cleanup. | git, plus an agent that can start separate sessions and message them (otherwise you relay by hand) |
-| [`cleanup`](skills/cleanup/SKILL.md) | Makes a session settle loose ends (do now, or defer to the ideas board), stop its processes, delete its probe files, test DBs, worktree and branch (after checking the work landed), then archive itself. | git, PowerShell 7 (`pwsh`) for `landed.ps1` and `remove-after-exit.ps1` (Windows) |
+| [`cleanup`](skills/cleanup/SKILL.md) | Makes a session settle loose ends (do now, or defer to the backlog), stop its processes, delete its probe files, test DBs, worktree and branch (after checking the work landed), then archive itself. | git, PowerShell 7 (`pwsh`) for `landed.ps1` and `remove-after-exit.ps1` (Windows) |
 | [`grilling`](skills/grilling/SKILL.md) | Interviews you one question at a time about a plan or design, walking its decision tree, then critiques the answers together until you agree. Other skills run it whenever they need your decisions. | Nothing (uses the agent's multiple-choice question tool if it has one) |
-| [`ideas`](skills/ideas/SKILL.md) | Brainstorms a project backlog sorted into Quick wins → Moonshots and tracks it on a board in `~/skillbelle/ideas/<project>/`: one markdown file per idea, with its full context, in a folder per status (`1-new` … `5-rejected`). | Nothing |
+| [`backlog`](skills/backlog/SKILL.md) | Keeps a project backlog on a board in `~/skillbelle/backlog/<project>/`: one markdown file per item, with its full context, in a folder per status (`1-new` … `5-rejected`). `backlog` shows it, `backlog ideas [area]` brainstorms new items sorted into Quick wins → Moonshots, `backlog add <text>` files one, `show`/`plan`/`start`/`done`/`reject`/`reopen` manage them. | Nothing |
 
 The skills work together, so install them as a set:
 
 - `conduct` workers plan their batch with you through `grilling`, take e2e shots with `screenshots` and tear down with `cleanup`. With no plan, `conduct` grills you into one first.
-- `ideas` feeds `conduct`: pick board numbers to build, or let `ideas pick [levels]` choose some, grill you on them and hand them to `conduct` (or build them inline), and the run keeps their statuses current (in progress → done with the merge commit).
-- `grilling` and `ideas` also work on their own.
+- `backlog` feeds `conduct`: pick backlog numbers to build, or let `backlog pick [levels]` choose some, grill you on them and hand them to `conduct` (or build them inline), and the run keeps their statuses current (in progress → done with the merge commit).
+- `cleanup` files deferred work on the backlog, so `backlog pick` can find it later.
+- `grilling` and `backlog` also work on their own.
 
 Files the skills keep for you live in one place, the **skillbelle folder** (`~/skillbelle/`, see [Configuration](#configuration)); `cleanup` never deletes anything there.
 
@@ -56,7 +57,7 @@ To set it up the same way on every machine, put this in `~/.claude/settings.json
 ```
 
 Notes:
-- Skills show up as `/skillbelle:screenshots`, `/skillbelle:conduct`, `/skillbelle:cleanup`, `/skillbelle:grilling`, `/skillbelle:ideas`; the bare names also work when nothing else uses them.
+- Skills show up as `/skillbelle:screenshots`, `/skillbelle:conduct`, `/skillbelle:cleanup`, `/skillbelle:grilling`, `/skillbelle:backlog`; the bare names also work when nothing else uses them.
 - If you had these skills in `~/.claude/skills/`, delete those copies so they don't load twice.
 - **Private repo:** background updates use your machine's git credentials non-interactively. A `GITHUB_TOKEN`/`GH_TOKEN` variable alone isn't enough: run `gh auth login` then `gh auth setup-git`, or have an SSH key loaded in ssh-agent. Without a GitHub SSH key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1`.
 
@@ -111,7 +112,7 @@ Cursor's GitHub import needs a `.cursor-plugin/` manifest, which this repo doesn
 gemini skills install https://github.com/caleb-tognoli/skillbelle.git --path skills/conduct
 ```
 
-Repeat with `--path skills/screenshots`, `--path skills/cleanup`, `--path skills/grilling` and `--path skills/ideas`. Gemini CLI also reads `~/.agents/skills`, so the cross-agent installer works too. (Gemini CLI has been succeeded by Antigravity, which installs plugins with `agy plugin install https://github.com/caleb-tognoli/skillbelle`.)
+Repeat with `--path skills/screenshots`, `--path skills/cleanup`, `--path skills/grilling` and `--path skills/backlog`. Gemini CLI also reads `~/.agents/skills`, so the cross-agent installer works too. (Gemini CLI has been succeeded by Antigravity, which installs plugins with `agy plugin install https://github.com/caleb-tognoli/skillbelle`.)
 
 ### Manual: clone and link (auto-update with a scheduled pull)
 
@@ -124,13 +125,13 @@ git clone https://github.com/caleb-tognoli/skillbelle.git ~/src/skillbelle
 Windows (directory junctions, no admin needed), e.g. for Claude Code:
 
 ```bat
-for %s in (screenshots conduct cleanup grilling ideas) do mklink /J "%USERPROFILE%\.claude\skills\%s" "%USERPROFILE%\src\skillbelle\skills\%s"
+for %s in (screenshots conduct cleanup grilling backlog) do mklink /J "%USERPROFILE%\.claude\skills\%s" "%USERPROFILE%\src\skillbelle\skills\%s"
 ```
 
 macOS/Linux:
 
 ```bash
-for s in screenshots conduct cleanup grilling ideas; do ln -s ~/src/skillbelle/skills/$s ~/.claude/skills/$s; done
+for s in screenshots conduct cleanup grilling backlog; do ln -s ~/src/skillbelle/skills/$s ~/.claude/skills/$s; done
 ```
 
 Keep it current with `git -C ~/src/skillbelle pull --ff-only` (by hand, from a scheduled task/cron job, or from your agent's session-start hook if it has one).
@@ -157,7 +158,7 @@ Zip one skill folder so the folder is at the top of the archive (`conduct.zip` �
 
 - `SKILLBELLE_HOME`: the skillbelle folder, where skills save files for you. Default `~/skillbelle/` (`%USERPROFILE%\skillbelle\` on Windows). Each skill uses its own subfolder:
   - `screenshots/`: shots from `screenshots`, one folder per topic (conduct runs get one per plan).
-  - `ideas/`: boards from `ideas`, one folder per project, holding a folder per status (`1-new`, `2-planned`, `3-in-progress`, `4-done`, `5-rejected`) with one `.md` file per idea.
+  - `backlog/`: boards from `backlog`, one folder per project, holding a folder per status (`1-new`, `2-planned`, `3-in-progress`, `4-done`, `5-rejected`) with one `.md` file per item.
 - `SHOTS_TIMEOUT`, `SHOTS_READY`, `SHOTS_BROWSER`, `SHOTS_BASE`: see [screenshots](skills/screenshots/SKILL.md#run-it).
 
 Project-specific details (seed credentials file, login selectors, the app's ready selector, ports) belong in each project's own docs or agent notes, not in these skills.
