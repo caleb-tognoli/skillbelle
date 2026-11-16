@@ -1,7 +1,7 @@
 {
   "name": "skillbelle",
-  "description": "screenshots, conduct, cleanup, grilling and backlog skills.",
+  "description": "screenshots, conduct, cleanup, grilling, backlog and gitsync skills.",
   "author": { "name": "caleb-tognoli" },
   "repository": "https://github.com/caleb-tognoli/skillbelle",
-  "keywords": ["skills", "screenshots", "orchestration", "cleanup", "git-worktrees", "grilling", "backlog"]
+  "keywords": ["skills", "screenshots", "orchestration", "cleanup", "git-worktrees", "grilling", "backlog", "git-merge"]
 }

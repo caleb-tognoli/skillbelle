@@ -33,7 +33,7 @@ plan with the user → [PLAN] ⇄ [REVIEW] (resolved with the user) → [GO]
 ## Start
 
 1. Note your worktree and branch, and the parent session if your environment shows one. If the parent differs from the brief, trust the brief.
-2. Make sure the integration branch is in yours: `git merge-base --is-ancestor <integration> HEAD`. If not, `git merge <integration>`. It's a local ref that all worktrees share, so there's nothing to fetch. If a sandbox blocks the merge, send `[BLOCKED]`.
+2. Make sure the integration branch is in yours: `git merge-base --is-ancestor <integration> HEAD`. If not, bring it in with the **`gitsync` skill** (`--local`: it's a local ref that all worktrees share, so there's nothing to fetch). If a sandbox blocks the merge, send `[BLOCKED]`.
 3. Read the code the batch touches before asking the user anything.
 
 ## Plan with the user
@@ -99,7 +99,7 @@ Keep the environment running from `[READY]` until `[CLEANUP]`. Both the orchestr
 
   If you think an item isn't a bug, say why and leave it unchanged.
 - **The user's comments given here** (the user reviews before anything is merged): number them `u.1`, `u.2`, …. Raise any you'd push back on with the user as a grilling-style question. Handle them like issues, and list them in the next `[READY]`.
-- **`[SYNC]`**: merge the integration branch into yours, keeping the intent of both batches. If it's unclear which behaviour is right, ask the user. Re-test, restart the environment, and send `[SYNCED]` with the new sha and the results.
+- **`[SYNC]`**: merge the integration branch into yours with the **`gitsync` skill** (`--local`), keeping the intent of both batches. If it's unclear which behaviour is right, ask the user. Restart the environment, and send `[SYNCED]` with the new sha and the sync report.
 - **Blocked** (you need something outside your batch, a dependency is missing, or the environment has a problem you can't fix): send `[BLOCKED]` with what you need and why, then stop and hand back.
 
 ## Cleanup

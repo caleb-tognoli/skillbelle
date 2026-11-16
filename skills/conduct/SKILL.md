@@ -21,6 +21,7 @@ Other skills this one relies on:
 - `screenshots`: all e2e shots (`protocol.md`).
 - `cleanup`: each worker's teardown (**Clean up a worker**).
 - `backlog`: if the plan's steps come from backlog numbers, keep their statuses current (**Merge**).
+- `gitsync`: workers bring the integration branch into theirs with it (`worker.md`).
 
 Files in this folder:
 - `protocol.md`: message tags, verification modes, screenshot rules. **Read it now.**

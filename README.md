@@ -9,13 +9,14 @@ Personal [Agent Skills](https://agentskills.io/specification) that work with any
 | [`cleanup`](skills/cleanup/SKILL.md) | Makes a session settle loose ends (do now, or defer to the backlog), stop its processes, delete its probe files, test DBs, worktree and branch (after checking the work landed), then archive itself. | git, PowerShell 7 (`pwsh`) for `landed.ps1` and `remove-after-exit.ps1` (Windows) |
 | [`grilling`](skills/grilling/SKILL.md) | Interviews you one question at a time about a plan or design, walking its decision tree, then critiques the answers together until you agree. Other skills run it whenever they need your decisions. | Nothing (uses the agent's multiple-choice question tool if it has one) |
 | [`backlog`](skills/backlog/SKILL.md) | Keeps a project backlog on a board in `~/skillbelle/backlog/<project>/`: one markdown file per item, with its full context, in a folder per status (`1-new` … `5-rejected`). `backlog` shows it, `backlog ideas [area]` brainstorms new items sorted into Quick wins → Moonshots, `backlog add <text>` files one, `show`/`plan`/`start`/`done`/`reject`/`reopen` manage them. | Nothing |
+| [`gitsync`](skills/gitsync/SKILL.md) | Brings the base branch into your branch ("pull from main") with plain git and any remote: picks the newest copy, merges, resolves conflicts by keeping both sides' intent, regenerates generated files, rebuilds and re-tests, commits as you, never pushes, and reports what came in. | git |
 
 The skills work together, so install them as a set:
 
-- `conduct` workers plan their batch with you through `grilling`, take e2e shots with `screenshots` and tear down with `cleanup`. With no plan, `conduct` grills you into one first.
+- `conduct` workers plan their batch with you through `grilling`, bring the integration branch in with `gitsync`, take e2e shots with `screenshots` and tear down with `cleanup`. With no plan, `conduct` grills you into one first.
 - `backlog` feeds `conduct`: pick backlog numbers to build, or let `backlog pick [levels]` choose some, grill you on them and hand them to `conduct` (or build them inline), and the run keeps their statuses current (in progress → done with the merge commit).
 - `cleanup` files deferred work on the backlog, so `backlog pick` can find it later.
-- `grilling` and `backlog` also work on their own.
+- `grilling`, `backlog` and `gitsync` also work on their own.
 
 Files the skills keep for you live in one place, the **skillbelle folder** (`~/skillbelle/`, see [Configuration](#configuration)); `cleanup` never deletes anything there.
 
@@ -57,7 +58,7 @@ To set it up the same way on every machine, put this in `~/.claude/settings.json
 ```
 
 Notes:
-- Skills show up as `/skillbelle:screenshots`, `/skillbelle:conduct`, `/skillbelle:cleanup`, `/skillbelle:grilling`, `/skillbelle:backlog`; the bare names also work when nothing else uses them.
+- Skills show up as `/skillbelle:screenshots`, `/skillbelle:conduct`, `/skillbelle:cleanup`, `/skillbelle:grilling`, `/skillbelle:backlog`, `/skillbelle:gitsync`; the bare names also work when nothing else uses them.
 - If you had these skills in `~/.claude/skills/`, delete those copies so they don't load twice.
 - **Private repo:** background updates use your machine's git credentials non-interactively. A `GITHUB_TOKEN`/`GH_TOKEN` variable alone isn't enough: run `gh auth login` then `gh auth setup-git`, or have an SSH key loaded in ssh-agent. Without a GitHub SSH key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1`.
 
@@ -112,7 +113,7 @@ Cursor's GitHub import needs a `.cursor-plugin/` manifest, which this repo doesn
 gemini skills install https://github.com/caleb-tognoli/skillbelle.git --path skills/conduct
 ```
 
-Repeat with `--path skills/screenshots`, `--path skills/cleanup`, `--path skills/grilling` and `--path skills/backlog`. Gemini CLI also reads `~/.agents/skills`, so the cross-agent installer works too. (Gemini CLI has been succeeded by Antigravity, which installs plugins with `agy plugin install https://github.com/caleb-tognoli/skillbelle`.)
+Repeat with `--path skills/screenshots`, `--path skills/cleanup`, `--path skills/grilling`, `--path skills/backlog` and `--path skills/gitsync`. Gemini CLI also reads `~/.agents/skills`, so the cross-agent installer works too. (Gemini CLI has been succeeded by Antigravity, which installs plugins with `agy plugin install https://github.com/caleb-tognoli/skillbelle`.)
 
 ### Manual: clone and link (auto-update with a scheduled pull)
 
@@ -125,13 +126,13 @@ git clone https://github.com/caleb-tognoli/skillbelle.git ~/src/skillbelle
 Windows (directory junctions, no admin needed), e.g. for Claude Code:
 
 ```bat
-for %s in (screenshots conduct cleanup grilling backlog) do mklink /J "%USERPROFILE%\.claude\skills\%s" "%USERPROFILE%\src\skillbelle\skills\%s"
+for %s in (screenshots conduct cleanup grilling backlog gitsync) do mklink /J "%USERPROFILE%\.claude\skills\%s" "%USERPROFILE%\src\skillbelle\skills\%s"
 ```
 
 macOS/Linux:
 
 ```bash
-for s in screenshots conduct cleanup grilling backlog; do ln -s ~/src/skillbelle/skills/$s ~/.claude/skills/$s; done
+for s in screenshots conduct cleanup grilling backlog gitsync; do ln -s ~/src/skillbelle/skills/$s ~/.claude/skills/$s; done
 ```
 
 Keep it current with `git -C ~/src/skillbelle pull --ff-only` (by hand, from a scheduled task/cron job, or from your agent's session-start hook if it has one).
@@ -169,7 +170,7 @@ Project-specific details (seed credentials file, login selectors, the app's read
 - Write instructions in host-neutral terms: no tool names, slash commands or features of one particular agent. Refer to files as "in this skill's folder".
 - No usernames, absolute paths or project names.
 - A skill that saves files for the user writes them to its own subfolder of the skillbelle folder (`$SKILLBELLE_HOME/<subfolder>/`, else `~/skillbelle/<subfolder>/`), states that path in its own SKILL.md (skills get installed one folder at a time, so they can't share a file), and gets a line under [Configuration](#configuration). Scratch files stay in the agent's scratch directory.
-- When a skill needs decisions from the user, it runs `grilling` rather than improvising a Q&A; when it needs shots, `screenshots`; when a session tears down, `cleanup`.
+- When a skill needs decisions from the user, it runs `grilling` rather than improvising a Q&A; when it needs shots, `screenshots`; when it brings a base branch in, `gitsync`; when a session tears down, `cleanup`.
 - After editing `screenshots/shots.mjs`, run its self-test (see the skill).
 - Validate the plugin manifests with `claude plugin validate .`.
 - No `version` is set in the manifests on purpose: each commit counts as a new version, so every push reaches auto-updating installs.
