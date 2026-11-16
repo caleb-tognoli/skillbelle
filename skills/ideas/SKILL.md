@@ -1,6 +1,6 @@
 ---
 name: ideas
-description: Brainstorm a prioritized list of things to add to a project — general improvements, new features, UI/UX upgrades and improvements to existing features — grouped into Quick wins, Easy, Medium, Hard and Moonshots, and keep them on the project's ideas board, a folder per project in the user's skillbelle folder with one markdown file per idea (full context included) inside a folder per status (new, planned, in progress, done, rejected). Takes an optional feature or section to focus on; with no argument it covers the whole project. Also manages the board: "ideas board", "ideas start 3", "ideas done 3", "ideas reject 5 <reason>", "ideas plan 2 7", "ideas reopen 5". Use whenever the user runs ideas, asks things like "what could I add to this app", "what should I improve next", "give me feature ideas for the settings screen", "roadmap ideas", wants a backlog of improvements for a codebase, or asks to mark a backlog idea as started, done or rejected.
+description: Brainstorm a prioritized list of things to add to a project — new features, improvements, UI/UX upgrades, general fixes — grouped into Quick wins, Easy, Medium, Hard and Moonshots, and keep them on the project's ideas board in the user's skillbelle folder (one markdown file per idea, with full context, in a folder per status). Takes an optional feature or section to focus on; with no argument it covers the whole project. Also manages the board ("ideas board", "ideas start 3", "ideas done 3", "ideas reject 5 <reason>", "ideas plan 2 7", "ideas reopen 5") and picks what to build next ("ideas pick", "ideas pick easy hard"): chooses ideas, plans them with the user through grilling and builds them inline or with conduct. Use whenever the user runs ideas, asks things like "what could I add to this app", "feature ideas for the settings screen", "roadmap ideas", "what should I build next", or asks to mark a backlog idea as started, done or rejected.
 ---
 
 # ideas — improvement backlog for a project
@@ -12,6 +12,7 @@ Decide the mode from what the request carries after the skill name:
 - Nothing, or a description of a feature/screen/area → **Brainstorm** (sections 1–5). Nothing means the whole project; otherwise find the code that implements what the user described.
 - `board` / `list` / `status` → **Show the board** (section 6).
 - `start N…`, `plan N…`, `done N… [ref]`, `reject N… [reason]`, `reopen N…` → **Change status** (section 7).
+- `pick [<levels>…]` → **Pick and build** (section 8): you choose what to build next from the board, plan it with the user and build it. `<levels>` is optional, one or more sizes (`pick easy`, `pick easy hard`).
 
 Numbers always mean an idea's `num`, which stays the same for an idea forever, across runs.
 
@@ -202,7 +203,7 @@ Use this format, numbering with each idea's `num`:
 - Tag each idea with one of `Feature`, `Improve`, `UX`, `General`.
 - Keep each idea to one or two sentences here; the full context is in its file.
 - For non-moonshot ideas, point at the file(s) or area where the work would happen when it helps.
-- End with the board's folder path, and one line inviting the user to pick numbers to implement, plan or reject. Mention once that several ideas can be built together with the `conduct` skill (it grills them into a plan and runs it through worker sessions), if it's installed.
+- End with the board's folder path, and one line inviting the user to pick numbers to implement, plan or reject, or to let you choose with `pick [<levels>]`. Mention once that several ideas can be built together with the `conduct` skill (it grills them into a plan and runs it through worker sessions), if it's installed.
 
 ## 6. Show the board
 
@@ -222,7 +223,52 @@ Move each idea's file to the matching status folder, add a `## Log` line and bum
 - When the user asks you to implement board ideas ("do 3 and 11"), read their files first (they hold the context you need), then move them to `3-in-progress` before you start.
 - When that work is committed (or its PR merged), move them to `4-done` with the commit hash or PR link as `ref`, and note in the file anything about how it was actually built that differs from `## Approach`.
 - If the user says no to an idea ("skip 4, we'll never do that"), move it to `5-rejected` with their words in the log line.
-- When the user wants to think an idea through before building it, run the `grilling` skill on it, starting from its file; write the decisions into its `## Decisions` section, and move it to `2-planned`.
+- When the user wants to think an idea through before building it, run the `grilling` skill on it, starting from its file; write the decisions into its `## Decisions` section, and move it to `2-planned`, or to `5-rejected` if the grilling concludes it isn't worth doing (with that reason in the log line).
 - When a `conduct` run builds board ideas, the orchestrator follows this lifecycle: `3-in-progress` when a batch's worker starts, `4-done` with the merge commit when it merges.
 
 Reply in one line per change (`#3 Cap history → In progress`), plus the board's folder path.
+
+## 8. Pick and build
+
+`pick [<levels>…]`: choose what to build next yourself, plan it with the user, then build it.
+
+### Levels
+
+Each level is a size: `quick`, `easy`, `medium`, `hard` or `moonshot` (also accept the bucket names and plurals: `quick wins`, `quickwins`, `moonshots`). With levels, pick only ideas of those sizes. Without levels, pick from any size except `moonshot`: moonshots are picked only when asked for by name. If a level isn't one of these, say so, list the valid ones and stop.
+
+### Choose
+
+1. **Candidates** are the ideas in `2-planned` and `1-new` with a matching size. Never pick from `3-in-progress`, `4-done` or `5-rejected`. If there are none, say so (and which levels have ideas) and stop.
+2. Read the candidates' files, and check in the code that each one still isn't built. An idea that is built already isn't a candidate; mention it so the user can mark it done.
+3. Pick **one idea, or a few that belong together**. Several ideas are only worth picking together when at least one of these holds:
+   - **all very easy**: a handful of quick or easy ideas, each a small, low-risk change, that one session can knock out in a row;
+   - **they parallelize**: independent ideas touching separate parts of the code, which separate workers can build at once without stepping on each other;
+   - **they're related**: same feature, screen or subsystem, or one builds on another, so building them together saves work or makes for a coherent change.
+
+   Otherwise pick one. Prefer `2-planned` ideas (already thought through), then the best value for the effort, and ideas that unblock or build on recent work. Pass over ideas whose latest log line is a deferral unless nothing else fits. Don't pad the pick to make it look bigger.
+4. **Route** the pick:
+   - **inline**, in this session: one idea, or a few very easy or closely related ones that one session builds best in sequence;
+   - **with `conduct`**: several ideas that parallelize, or a pick too big for one session. If `conduct` isn't installed, go inline and build them one after another.
+
+Show the pick in a few lines: each idea (`#num`, title, size, one-line summary), why these together (when there are several), and the route. The user may swap ideas or change the route at any point; whether each idea stays in is settled in the triage below.
+
+### Plan
+
+Run the **`grilling` skill** on the pick, starting from the ideas' files (their context, approach and any earlier decisions).
+
+**Open with triage, one idea at a time.** For each picked idea, first give the user its context in a few lines: what exists today, the problem it solves, the likely approach and what it touches (from its file, refreshed by what you just checked in the code). Then decide together:
+- **keep**, and its scope: what's in, what's out, what "done" looks like;
+- **defer**: it stays on the board where it is, with a log line `<date> · deferred · picked, not now: <reason>`;
+- **reject**: it moves to `5-rejected` with the user's reason in its log line (section 7).
+
+After triage, recheck the pick: if ideas were dropped, confirm the route still fits (a single idea left goes inline). If nothing is left, say so and offer to pick again; the next pick skips the ideas deferred in this one.
+
+Then grill the kept ideas through, and:
+- Write each idea's decisions, scope first, into its `## Decisions` section and move it to `2-planned` (section 7).
+- **Inline:** grill down to an implementation plan: numbered steps, each with acceptance criteria and what's out of scope.
+- **With `conduct`:** grill what each idea must do and what's out of scope, enough for a plan with one or more numbered steps per idea and acceptance criteria for each; conduct's workers plan the details of their own batch with the user later. Skip conduct's own offer to build a plan: this is it.
+
+### Build
+
+- **Inline:** move the ideas to `3-in-progress` and implement the plan, following the lifecycle in section 7 (on to `4-done` with the commit as `ref` once the work is committed).
+- **With `conduct`:** run the `conduct` skill with the plan from grilling and the ideas' numbers and file paths. Conduct moves them through `3-in-progress` and `4-done` itself.

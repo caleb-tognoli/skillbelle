@@ -13,7 +13,7 @@ Personal [Agent Skills](https://agentskills.io/specification) that work with any
 The skills work together, so install them as a set:
 
 - `conduct` workers plan their batch with you through `grilling`, take e2e shots with `screenshots` and tear down with `cleanup`. With no plan, `conduct` grills you into one first.
-- `ideas` feeds `conduct`: pick board numbers to build, and the run keeps their statuses current (in progress → done with the merge commit).
+- `ideas` feeds `conduct`: pick board numbers to build, or let `ideas pick [levels]` choose some, grill you on them and hand them to `conduct` (or build them inline), and the run keeps their statuses current (in progress → done with the merge commit).
 - `grilling` and `ideas` also work on their own.
 
 Files the skills keep for you live in one place, the **skillbelle folder** (`~/skillbelle/`, see [Configuration](#configuration)); `cleanup` never deletes anything there.
