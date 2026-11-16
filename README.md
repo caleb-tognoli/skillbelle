@@ -8,7 +8,7 @@ Personal [Agent Skills](https://agentskills.io/specification) that work with any
 | [`conduct`](skills/conduct/SKILL.md) | Runs an implementation plan as an orchestrator: batches → one worker session per batch (own worktree and branch) → plan review → test → user review → local merge → cleanup. | git, plus an agent that can start separate sessions and message them (otherwise you relay by hand) |
 | [`cleanup`](skills/cleanup/SKILL.md) | Makes a session stop its processes, delete its probe files, test DBs, worktree and branch (after checking the work landed), then archive itself. | git, PowerShell 7 (`pwsh`) for `landed.ps1` |
 | [`grilling`](skills/grilling/SKILL.md) | Interviews you one question at a time about a plan or design, walking its decision tree, then critiques the answers together until you agree. Other skills run it whenever they need your decisions. | Nothing (uses the agent's multiple-choice question tool if it has one) |
-| [`ideas`](skills/ideas/SKILL.md) | Brainstorms a project backlog sorted into Quick wins → Moonshots and tracks each idea's status on a board: `IDEAS.md` in the project, or a shared hosted page where the agent can publish one. | Nothing for the file board; the claude.ai Artifact runtime for the hosted board |
+| [`ideas`](skills/ideas/SKILL.md) | Brainstorms a project backlog sorted into Quick wins → Moonshots and tracks it on a board in `~/skillbelle/ideas/<project>/`: one markdown file per idea, with its full context, in a folder per status (`1-new` … `5-rejected`). | Nothing |
 
 The skills work together, so install them as a set:
 
@@ -157,6 +157,7 @@ Zip one skill folder so the folder is at the top of the archive (`conduct.zip` �
 
 - `SKILLBELLE_HOME`: the skillbelle folder, where skills save files for you. Default `~/skillbelle/` (`%USERPROFILE%\skillbelle\` on Windows). Each skill uses its own subfolder:
   - `screenshots/`: shots from `screenshots`, one folder per topic (conduct runs get one per plan).
+  - `ideas/`: boards from `ideas`, one folder per project, holding a folder per status (`1-new`, `2-planned`, `3-in-progress`, `4-done`, `5-rejected`) with one `.md` file per idea.
 - `SHOTS_TIMEOUT`, `SHOTS_READY`, `SHOTS_BROWSER`, `SHOTS_BASE`: see [screenshots](skills/screenshots/SKILL.md#run-it).
 
 Project-specific details (seed credentials file, login selectors, the app's ready selector, ports) belong in each project's own docs or agent notes, not in these skills.
