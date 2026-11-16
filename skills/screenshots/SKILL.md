@@ -1,6 +1,6 @@
 ---
 name: screenshots
-description: Save screenshots of a running web app to disk with the shared headless-Edge runner (shots.mjs in this skill's folder), into the user's shared screenshots folder. Use whenever a session needs on-disk screenshots or visual proof of a UI - e2e/live tests, conduct e2e batches, before/after shots of a UI change, frame strips of an animation - or when the user mentions "our shared (screenshots) folder". Use it instead of writing your own CDP/Playwright/headless-browser script.
+description: Save screenshots of a running web app to disk with the shared headless-Edge runner (shots.mjs in this skill's folder), into the user's shared screenshots folder (~/skillbelle/screenshots). Use whenever a session needs on-disk screenshots or visual proof of a UI - e2e/live tests, conduct e2e batches, before/after shots of a UI change, frame strips of an animation - or when the user mentions "our shared (screenshots) folder". Use it instead of writing your own CDP/Playwright/headless-browser script.
 compatibility: Windows with Microsoft Edge, Node.js 22+ and PowerShell.
 ---
 
@@ -17,12 +17,13 @@ The user may say what to shoot and under which topic. If they don't, pick a desc
 
 ## Where shots go
 
-- The **screenshots home** is `$SHOTS_HOME` if that environment variable is set, otherwise `~/agent-screenshots/` (on Windows `%USERPROFILE%\agent-screenshots\`). Everything for the user goes there:
+- The **screenshots home** is `screenshots/` in the **skillbelle folder**: `$SKILLBELLE_HOME` if that environment variable is set, otherwise `~/skillbelle/` (on Windows `%USERPROFILE%\skillbelle\`). So by default it's `~/skillbelle/screenshots/`. Create it if it's missing. Everything for the user goes there:
   - one folder per topic or feature, with a descriptive slug (e.g. `orders-grid-fixes`)
   - subfolders per point or batch as suits the work (per feature, before/after, viewport size)
 - Name files `NN-what-it-shows.png` in step order (`01-empty-grid`, `02-after-sort`).
 - `_done/` holds finished topics. Don't write there or into another session's folder.
-- Under the conduct skill, the folder layout comes from the conduct protocol: the orchestrator's run folder, then one subfolder per worker.
+- Under the `conduct` skill, the folder layout comes from the conduct protocol: the orchestrator's run folder, then one subfolder per worker.
+- Shots in the screenshots home are the user's, not probe files: the `cleanup` skill leaves them alone, and so should you.
 - After fixes, add new shots. Don't overwrite ones the user may already have seen.
 - No secrets or real personal data in shots.
 - In the final message, give the folder's full absolute path, plus the 3–5 shots to look at first.

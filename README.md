@@ -4,13 +4,19 @@ Personal [Agent Skills](https://agentskills.io/specification) that work with any
 
 | Skill | What it does | Needs |
 |---|---|---|
-| [`screenshots`](skills/screenshots/SKILL.md) | Saves on-disk screenshots of a running web app with a shared headless-Edge runner that never leaks browsers. | Windows, Microsoft Edge, Node.js 22+ |
+| [`screenshots`](skills/screenshots/SKILL.md) | Saves on-disk screenshots of a running web app to `~/skillbelle/screenshots/` with a shared headless-Edge runner that never leaks browsers. | Windows, Microsoft Edge, Node.js 22+ |
 | [`conduct`](skills/conduct/SKILL.md) | Runs an implementation plan as an orchestrator: batches → one worker session per batch (own worktree and branch) → plan review → test → user review → local merge → cleanup. | git, plus an agent that can start separate sessions and message them (otherwise you relay by hand) |
 | [`cleanup`](skills/cleanup/SKILL.md) | Makes a session stop its processes, delete its probe files, test DBs, worktree and branch (after checking the work landed), then archive itself. | git, PowerShell 7 (`pwsh`) for `landed.ps1` |
-| [`grilling`](skills/grilling/SKILL.md) | Interviews you one question at a time about a plan or design, walking its decision tree, then critiques the answers together until you agree. | Nothing (uses the agent's multiple-choice question tool if it has one) |
+| [`grilling`](skills/grilling/SKILL.md) | Interviews you one question at a time about a plan or design, walking its decision tree, then critiques the answers together until you agree. Other skills run it whenever they need your decisions. | Nothing (uses the agent's multiple-choice question tool if it has one) |
 | [`ideas`](skills/ideas/SKILL.md) | Brainstorms a project backlog sorted into Quick wins → Moonshots and tracks each idea's status on a board: `IDEAS.md` in the project, or a shared hosted page where the agent can publish one. | Nothing for the file board; the claude.ai Artifact runtime for the hosted board |
 
-`conduct` uses `screenshots` for e2e batches and `cleanup` for worker teardown, so install those three together. `grilling` and `ideas` stand alone.
+The skills work together, so install them as a set:
+
+- `conduct` workers plan their batch with you through `grilling`, take e2e shots with `screenshots` and tear down with `cleanup`. With no plan, `conduct` grills you into one first.
+- `ideas` feeds `conduct`: pick board numbers to build, and the run keeps their statuses current (in progress → done with the merge commit).
+- `grilling` and `ideas` also work on their own.
+
+Files the skills keep for you live in one place, the **skillbelle folder** (`~/skillbelle/`, see [Configuration](#configuration)); `cleanup` never deletes anything there.
 
 ## Install
 
@@ -149,7 +155,8 @@ Zip one skill folder so the folder is at the top of the archive (`conduct.zip` �
 
 ## Configuration
 
-- `SHOTS_HOME`: where `screenshots` saves shots for you. Default `~/agent-screenshots/`.
+- `SKILLBELLE_HOME`: the skillbelle folder, where skills save files for you. Default `~/skillbelle/` (`%USERPROFILE%\skillbelle\` on Windows). Each skill uses its own subfolder:
+  - `screenshots/`: shots from `screenshots`, one folder per topic (conduct runs get one per plan).
 - `SHOTS_TIMEOUT`, `SHOTS_READY`, `SHOTS_BROWSER`, `SHOTS_BASE`: see [screenshots](skills/screenshots/SKILL.md#run-it).
 
 Project-specific details (seed credentials file, login selectors, the app's ready selector, ports) belong in each project's own docs or agent notes, not in these skills.
@@ -159,6 +166,8 @@ Project-specific details (seed credentials file, login selectors, the app's read
 - Frontmatter uses only fields from the [Agent Skills spec](https://agentskills.io/specification): `name`, `description`, and optionally `license`, `compatibility`, `metadata`, `allowed-tools`. Other keys (e.g. `argument-hint`) make some hosts reject the skill.
 - Write instructions in host-neutral terms: no tool names, slash commands or features of one particular agent. Refer to files as "in this skill's folder".
 - No usernames, absolute paths or project names.
+- A skill that saves files for the user writes them to its own subfolder of the skillbelle folder (`$SKILLBELLE_HOME/<subfolder>/`, else `~/skillbelle/<subfolder>/`), states that path in its own SKILL.md (skills get installed one folder at a time, so they can't share a file), and gets a line under [Configuration](#configuration). Scratch files stay in the agent's scratch directory.
+- When a skill needs decisions from the user, it runs `grilling` rather than improvising a Q&A; when it needs shots, `screenshots`; when a session tears down, `cleanup`.
 - After editing `screenshots/shots.mjs`, run its self-test (see the skill).
 - Validate the plugin manifests with `claude plugin validate .`.
 - No `version` is set in the manifests on purpose: each commit counts as a new version, so every push reaches auto-updating installs.

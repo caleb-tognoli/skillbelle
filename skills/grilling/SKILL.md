@@ -1,6 +1,6 @@
 ---
 name: grilling
-description: Grill the user relentlessly about a plan, decision, or idea, one question at a time, until there is a shared understanding. Use when the user wants to stress-test their thinking, asks to be grilled or interviewed about a design, or uses any 'grill' trigger phrase ("grill me", "grill this plan").
+description: Grill the user relentlessly about a plan, decision, or idea, one question at a time, until there is a shared understanding. Use when the user wants to stress-test their thinking, asks to be grilled or interviewed about a design, or uses any 'grill' trigger phrase ("grill me", "grill this plan"). Also run by other skills (e.g. conduct workers planning a batch) whenever they need a set of decisions from the user.
 ---
 
 # grilling — a relentless interview
@@ -42,3 +42,12 @@ When the frontier is empty (every branch of the design tree visited, nothing lef
 - answers that look like defaults picked without much thought on something that matters
 
 Raise each problem you find as a new question (same one-at-a-time loop), with your recommended fix first. Repeat the review after those are settled. Only when the review turns up nothing, ask one final question: whether you have reached a shared understanding. Write a summary of the decisions only if it is genuinely useful (e.g. the plan will be handed to another agent or session, or the user asks for one). Do not act on the plan until the user confirms.
+
+## When another skill runs it
+
+Other skills use this loop whenever they need decisions from the user, e.g. a `conduct` worker planning its batch, or `conduct` turning an idea into a plan. Then:
+
+- **The caller sets the scope.** Only grill on the decisions it hands you; record anything outside it as an open question for the caller instead of asking about it.
+- **Settled is settled.** Decisions the caller already recorded (a brief, a committed plan, an earlier review) are prerequisites, not questions. Reopen one only when a fact you found contradicts it, and say which fact.
+- **The summary is required.** End with the decisions, one line each, in the shape the caller asked for, since another step or session consumes them.
+- **Confirmation hands back.** After the user confirms the shared understanding, return to the caller's instructions instead of acting on the plan yourself.

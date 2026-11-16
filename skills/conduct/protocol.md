@@ -35,7 +35,7 @@ Every plan declares one of two modes:
   - A screenshot that only shows up inside the conversation (from a built-in browser or preview tool) isn't saved anywhere, so it doesn't count.
   - Take them with the **`screenshots` skill**: a scenario file in your scratch directory (never in the repo), run by the shared runner `shots.mjs` in that skill's folder. It handles clicks, sign-in as the seed admin, waits, clips and frame strips, and it never leaves a headless browser running. Don't write your own browser launcher or copy the runner.
   - Check that the files exist and aren't empty, and look at them before you cite them.
-- **Where.** Everything goes under the screenshots home defined by the `screenshots` skill (`$SHOTS_HOME`, else `~/agent-screenshots/`).
+- **Where.** Everything goes under the screenshots home defined by the `screenshots` skill (`screenshots/` in the skillbelle folder: `$SKILLBELLE_HOME/screenshots/`, else `~/skillbelle/screenshots/`).
   - The orchestrator creates one run folder for the plan, with a descriptive slug.
   - Each worker creates its own descriptively named subfolder in it (e.g. `grid-paging-sorting`) and lays it out however suits the batch: per feature, before/after, viewport sizes.
   - The orchestrator's extra shots go in its own subfolder.

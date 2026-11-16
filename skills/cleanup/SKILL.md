@@ -55,11 +55,12 @@ Skip this step if you started no separate sessions. Sub-agents that ran inside y
 
 ## 4. Delete probe files, throwaway projects and test databases
 
-- **Probe/scratch files**: scripts, logs, dumps, screenshots, test outputs, `.http` files, temp configs you wrote that aren't part of the deliverable. Check `git status --porcelain --untracked-files=all` in every repo you touched and cross-check each untracked path against your history. Also clear what you put in your scratch directory.
+- **Probe/scratch files**: scripts, logs, dumps, stray screenshots (outside the skillbelle folder), test outputs, `.http` files, temp configs you wrote that aren't part of the deliverable. Check `git status --porcelain --untracked-files=all` in every repo you touched and cross-check each untracked path against your history. Also clear what you put in your scratch directory.
 - **Throwaway projects**: anything you scaffolded only to try something out (`dotnet new`, `npm create`, sample repos you cloned, extracted archives). Delete the whole folder. If it was added to a `.sln`, `dotnet sln remove` it first.
 - **Databases** you created for testing: SQL Server / LocalDB (`DROP DATABASE` after `ALTER DATABASE … SET SINGLE_USER WITH ROLLBACK IMMEDIATE`), SQLite/LiteDB files, Postgres/MySQL test DBs, docker-hosted DBs (covered in step 3). Only drop DBs whose creation is in your history; never one that existed before or whose name you're guessing.
 - **Reverted edits**: if you modified tracked files outside your own worktree purely for probing (e.g. a debug line in the user's main checkout, a connection string), restore them with `git restore <path>` — only those exact files.
 - Kept on purpose: deliverables the user asked for, committed work, and anything listed in step 6.
+- **Never delete anything in the skillbelle folder** (`$SKILLBELLE_HOME`, else `~/skillbelle/`), e.g. the screenshots the `screenshots` skill saved under `screenshots/`. Skills put files there for the user to keep; they are not probe files.
 
 ## 5. Delete your worktree and branch (only if yours, see step 1)
 

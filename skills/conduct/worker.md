@@ -11,6 +11,8 @@ You do one **batch** (one or more plan steps) of a plan run by an orchestrator s
 
 **Read `protocol.md` in this folder now.** It has the message tags, the verification modes and the screenshot rules. Re-read both files if your earlier context is summarized or lost.
 
+Other skills you'll use: `grilling` to plan with the user, `screenshots` for e2e shots, `cleanup` at the end.
+
 ## Flow
 
 ```
@@ -36,7 +38,14 @@ plan with the user → [PLAN] ⇄ [REVIEW] (resolved with the user) → [GO]
 
 ## Plan with the user
 
-Ask about real choices (behaviour, UX, data model, trade-offs), grouped by step. Don't ask what the code or the brief already answers. If the batch is too big for one reviewable plan, propose a split to the user, and say in the plan which steps you're handing back.
+Plan the batch by running the **`grilling` skill** with the user, scoped to your batch:
+- The design tree is your batch's steps: behaviour, UX, data model, interfaces, migrations, test approach and verification mode. Decisions the brief or the plan already records are settled: don't reopen them unless the code contradicts them.
+- Facts come from the code you read in **Start**, not from the user (grilling's "facts are yours" rule).
+- Anything outside your batch that comes up is not yours to decide: note it for `[BLOCKED]` or the plan's open questions instead of grilling the user on it.
+- If the tree turns out too big for one reviewable plan, make the split itself a grilling question, and say in the plan which steps you're handing back.
+- Grilling's final check ("have we reached a shared understanding?") is the user's OK to send the plan. Its decision summary is the plan's "decisions made with the user" list.
+
+If the grilling skill isn't installed, follow the same loop by hand: one question at a time, most load-bearing first, your recommended answer first.
 
 `[PLAN v1]` contains:
 - goal and scope per step, and what's out of scope
@@ -56,7 +65,7 @@ Tell the user the plan has been sent, then stop and hand back.
 
 When `[REVIEW rN]` arrives:
 1. Show the user every comment, with its number.
-2. Settle each one **together with the user**: accept it, change it, or push back with a reason. Don't decide any alone, and don't skip any.
+2. Settle each one **together with the user**, with the same `grilling` loop: each comment is a frontier question (accept, change, or push back with a reason), with your recommended resolution first. Run grilling's final review over the resolutions too, since a fix to one comment can clash with an earlier decision. Don't decide any alone, and don't skip any.
 3. Send `[PLAN vN+1]`: the full plan, followed by `rN.1 — accepted: …`, `rN.2 — rejected (user): …`, and so on.
 4. Repeat until `[GO]`. Notes that come with `[GO]` are part of the plan.
 
@@ -83,13 +92,13 @@ Keep the environment running from `[READY]` until `[CLEANUP]`. Both the orchestr
 ## Issues, user comments, sync
 
 - **`[ISSUES rN]`**, including items marked `(from user)`:
-  1. Reproduce each item, fix it, and add a test where it makes sense. Ask the user only when a fix needs a product decision.
+  1. Reproduce each item, fix it, and add a test where it makes sense. Ask the user only when a fix needs a product decision, as a grilling-style question (one at a time, recommendation first).
   2. Commit and re-test. Restart the environment if needed.
   3. For an e2e batch, take new screenshots of the fixed items.
   4. Send `[READY vN+1]` with a line per item: `rN.1 — fixed in <sha>: …`.
 
   If you think an item isn't a bug, say why and leave it unchanged.
-- **The user's comments given here** (the user reviews before anything is merged): number them `u.1`, `u.2`, …. Discuss any you'd push back on with the user. Handle them like issues, and list them in the next `[READY]`.
+- **The user's comments given here** (the user reviews before anything is merged): number them `u.1`, `u.2`, …. Raise any you'd push back on with the user as a grilling-style question. Handle them like issues, and list them in the next `[READY]`.
 - **`[SYNC]`**: merge the integration branch into yours, keeping the intent of both batches. If it's unclear which behaviour is right, ask the user. Re-test, restart the environment, and send `[SYNCED]` with the new sha and the results.
 - **Blocked** (you need something outside your batch, a dependency is missing, or the environment has a problem you can't fix): send `[BLOCKED]` with what you need and why, then stop and hand back.
 

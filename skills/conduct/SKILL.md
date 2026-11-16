@@ -14,7 +14,13 @@ You are the **orchestrator**, and you never write the plan's code yourself. You:
 
 The user plans each batch directly with its worker.
 
-Input: a plan file path, or which steps to run. If none is given, use the plan agreed in this conversation. If there's no clear numbered plan, ask for one.
+Input: a plan file path, which steps to run, or numbers from the project's ideas board (`ideas` skill). If none is given, use the plan agreed in this conversation. If there's no clear numbered plan (including when you start from ideas), offer to build one with the user by running the **`grilling` skill** on the goal: its decision summary becomes the numbered steps, each with acceptance criteria and what's out of scope. Then carry on with **Set up**, which commits it.
+
+Other skills this one relies on:
+- `grilling`: workers plan their batch with the user through it (`worker.md`).
+- `screenshots`: all e2e shots (`protocol.md`).
+- `cleanup`: each worker's teardown (**Clean up a worker**).
+- `ideas`: if the plan's steps come from ideas board numbers, keep their statuses current (**Merge**).
 
 Files in this folder:
 - `protocol.md`: message tags, verification modes, screenshot rules. **Read it now.**
@@ -68,7 +74,7 @@ plan batches → user OK → start workers
 Start a worker for each batch whose dependencies are merged: a new session, with a fresh context, in its own git worktree on a new branch cut from the integration branch, titled `B<n>: <short title>`.
 
 The brief contains:
-1. `Read <path>/worker.md first and follow it for this whole session; re-read it if your earlier context is summarized or lost.` Use the absolute path of this skill's folder (the directory that contains this SKILL.md).
+1. `Read <path>/worker.md first and follow it for this whole session; re-read it if your earlier context is summarized or lost. Plan the batch with the user by running the grilling skill, as worker.md describes.` Use the absolute path of this skill's folder (the directory that contains this SKILL.md).
 2. Your session id and the integration branch.
 3. The plan's repo path (committed, so it's already in the worker's worktree), and which of its steps this batch covers. Restate only the batch's goal, acceptance criteria and what's explicitly out of scope; the worker reads the full step text in the plan file.
 4. Context the worker can't find itself: decisions the user made, interfaces with other batches, relevant files and docs.
@@ -76,7 +82,7 @@ The brief contains:
 6. The batches running in parallel and what they own, which it must not touch.
 7. The screenshots run folder. Say so if the batch is obviously tests only.
 
-Record each worker in the ledger. Then tell the user, one line per worker with a link or name they can open, which sessions need them for planning.
+Record each worker in the ledger. If its steps come from ideas board numbers, set those `in_progress` (`ideas` skill). Then tell the user, one line per worker with a link or name they can open, which sessions need them for planning.
 
 ## Review plans
 
@@ -139,6 +145,7 @@ When a batch is ready in your view, it's ready for the user's review, not for me
 
    Otherwise, report the merge in one line.
 6. Update the ledger, and start the batches whose dependencies are now merged.
+7. If the batch's steps come from ideas board numbers, set them `done` with the merge commit as `ref`, as the `ideas` skill describes.
 
 ## Clean up a worker
 

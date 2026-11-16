@@ -158,7 +158,7 @@ Use this format, numbering with each idea's board `#num`:
 - Tag each idea with one of `Feature`, `Improve`, `UX`, `General`.
 - Keep each idea to one or two sentences; the user wants to scan the list, not read essays.
 - For non-moonshot ideas, point at the file(s) or area where the work would happen when it helps.
-- End with where the board is (file path or link), and one line inviting the user to pick numbers to implement, plan or reject.
+- End with where the board is (file path or link), and one line inviting the user to pick numbers to implement, plan or reject. Mention once that several ideas can be built together with the `conduct` skill (it grills them into a plan and runs it through worker sessions), if it's installed.
 
 ## 6. Show the board
 
@@ -178,5 +178,7 @@ Change each idea's `status` on the board (file board: move its line to the match
 - When the user asks you to implement board ideas ("do 3 and 11"), set them `in_progress` before you start.
 - When that work is committed (or its PR merged), set them `done` with the commit hash or PR link as `ref`. With a file board, commit that board change separately right after, since it records the work commit's hash.
 - If the user says no to an idea ("skip 4, we'll never do that"), set it `rejected` with their words as `note`.
+- When the user wants to think an idea through before building it, run the `grilling` skill on it; ideas settled that way can move to `planned`.
+- When a `conduct` run builds board ideas, the orchestrator follows this lifecycle: `in_progress` when a batch's worker starts, `done` with the merge commit when it merges.
 
 Reply in one line per change (`#3 Cap history → In progress`), plus where the board is.
