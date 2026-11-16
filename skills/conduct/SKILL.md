@@ -152,8 +152,11 @@ When a batch is ready in your view, it's ready for the user's review, not for me
 1. Send: `[CLEANUP] Run the cleanup skill now with "--from-parent". Your branch is merged into <integration>. Clean up everything you and your sub-sessions created, do NOT archive yourself, and finish with a short report of what you removed and skipped.`
 2. When its report arrives:
    - Archive the worker session, with reason "batch merged" (or ask the user to, if you can't).
-   - If its branch still exists, `git branch -d <worker-branch>`. Lowercase `-d` refuses unmerged branches, which is the safety check.
-   - `git worktree prune`.
+   - Remove its worktree (its `cwd` from the session list) and branch now that its process is gone. Archiving alone often leaves the folder, because the app parks it for reuse:
+     ```
+     pwsh -NoProfile -File "<cleanup skill's folder>/remove-after-exit.ps1" -Worktree <worker-worktree> -Now [-Branch <worker-branch>]
+     ```
+     Pass `-Branch` only if the branch still exists and `landed.ps1` (also in the cleanup skill's folder) says it landed in `<integration>`. Don't rely on `git branch -d`: it also refuses while the branch is still checked out in the worker's worktree, or when your HEAD isn't `<integration>`, and the branch gets left behind. The script deletes it after the worktree is gone. Skip the whole step if the worktree is shared with a session that is still live. Read the log (`%TEMP%\skillbelle-cleanup\<folder>.log`) for the outcome.
    - Confirm nothing is still listening on its ports.
    - Update the ledger.
 

@@ -80,11 +80,11 @@ Skip this step if you started no separate sessions. Sub-agents that ran inside y
 
    If there's an open PR, **keep the remote branch** and say so. Only if work is genuinely not landed (or there are uncommitted changes) and no `--force`, ask the user once (discard / push first / keep the branch), quoting the checker's output so they see what's missing (e.g. "1 of 4 files differ from main: src/x.cs").
 2. Free the branch: `git checkout --detach` (inside the worktree), or, in the user's main checkout, switch back to the branch that was checked out before you created yours.
-3. `git branch -D <branch>`.
+3. `git branch -D <branch>`, then confirm it's gone (`git branch --list <branch>` prints nothing). The app keeps session branches on archive, so a branch you don't delete here stays forever.
 4. Remote branch: delete (`git push origin --delete <branch>`) only if you created it, it has no open PR, and it landed (step 5.1) or the user confirmed.
 5. The worktree directory:
-   - **Worktree your environment created for this session** and removes when the session is archived: leave the folder, and make sure it's clean (`git status` empty) so it isn't kept.
-   - **With `--from-parent`**: same — the parent's archive of you removes it.
+   - **Worktree your environment created for this session**: you can't delete it from inside (on Windows your own session process keeps the folder locked), and archiving doesn't reliably delete it either: the Claude desktop app parks clean archived worktrees in a reuse pool for later sessions. So leave it for now, make sure it's clean (`git status` empty), and remove it in step 7 with `remove-after-exit.ps1` in this skill's folder, which runs outside the session and deletes the folder once the session process has exited.
+   - **With `--from-parent`**: leave it clean; the parent removes it after archiving you (step 7.2).
    - **Worktree you made yourself** that you are not currently in: `git -C <main-checkout> worktree remove --force <path>` then `git worktree prune`. If you are in it, move out first.
 
 ## 6. Report
@@ -97,6 +97,15 @@ Write a short report: removed (processes, files, projects, DBs, branch/worktree)
 ## 7. Wait for sub-sessions, then archive
 
 1. If any child from step 2 hasn't reported back yet, say in one line which ones you're waiting on and stop. Resume here when they report (these instructions still apply).
-2. When every child has reported: read each report, then archive each child (reason: "cleanup"). If a child's archive leaves its worktree behind because of uncommitted changes, and the user confirmed discarding or `--force` was passed, remove it. Delete each child's local branch from the main checkout if the child couldn't (`git -C <main-checkout> branch -D <branch>`), with the same safety checks as step 5 — run `landed.ps1` with your own branch among the targets, since children usually land in your branch.
+2. When every child has reported: read each report, then archive each child (reason: "cleanup"). Once a child is archived its process is gone, so remove its worktree (its `cwd` from the session list) right away, unless it shares a worktree with a session that is still live:
+   ```
+   pwsh -NoProfile -File "<this skill's folder>/remove-after-exit.ps1" -Worktree <child-worktree> -Now [-Branch <child-branch>] [-Force]
+   ```
+   Pass `-Branch` if the child's branch still exists and passes the same safety checks as step 5 (run `landed.ps1` with your own branch among the targets, since children usually land in your branch). Pass `-Force` only if the user confirmed discarding the child's uncommitted changes or `--force` was passed; without it a dirty worktree is skipped. The script prints nothing on success; its log is `%TEMP%\skillbelle-cleanup\<folder>.log` — read it and put the outcome in the report.
 3. Fold the children's reports into yours and give the final report to the user **before** archiving — the conversation ends with it.
-4. Archive this session (reason: "cleanup complete"). If your environment can't, or refuses (still busy, pinned, a child still working), tell the user exactly why and what to do.
+4. If your environment created your worktree (step 5.5), schedule its removal right before archiving:
+   ```
+   pwsh -NoProfile -File "<this skill's folder>/remove-after-exit.ps1" -Worktree <your-worktree> [-Branch <branch>] [-Force]
+   ```
+   It starts a detached helper outside your process tree and returns at once. The helper waits for this session's process to exit, kills leftover processes still running from the worktree, removes the worktree with `git worktree remove` (falling back to deleting the folder) and prunes. Pass `-Branch` only if step 5 decided the branch goes but it still exists. Pass `-Force` only if the user confirmed discarding or `--force` was passed. If archiving is refused the session never exits, and after an hour the helper gives up without removing anything. Mention the log path (`%TEMP%\skillbelle-cleanup\<folder>.log`) in the final report. Windows only; on macOS/Linux nothing locks the folder, so just run `git -C <main-checkout> worktree remove --force <worktree>` before archiving.
+5. Archive this session (reason: "cleanup complete"). If your environment can't, or refuses (still busy, pinned, a child still working), tell the user exactly why and what to do.
