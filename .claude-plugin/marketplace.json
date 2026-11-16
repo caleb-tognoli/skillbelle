@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "skillbelle",
+  "owner": { "name": "caleb-tognoli" },
+  "description": "Personal agent skills: on-disk UI screenshots, plan orchestration across worker sessions, and session cleanup.",
+  "plugins": [
+    {
+      "name": "skillbelle",
+      "source": "./",
+      "description": "screenshots, conduct and cleanup skills.",
+      "category": "productivity"
+    }
+  ]
+}

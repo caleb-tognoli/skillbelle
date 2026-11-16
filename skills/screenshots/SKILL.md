@@ -1,0 +1,109 @@
+---
+name: screenshots
+description: Save screenshots of a running web app to disk with the shared headless-Edge runner (shots.mjs in this skill's folder), into the user's shared screenshots folder. Use whenever a session needs on-disk screenshots or visual proof of a UI - e2e/live tests, conduct e2e batches, before/after shots of a UI change, frame strips of an animation - or when the user mentions "our shared (screenshots) folder". Use it instead of writing your own CDP/Playwright/headless-browser script.
+compatibility: Windows with Microsoft Edge, Node.js 22+ and PowerShell.
+---
+
+# Screenshots: the shared flow
+
+Every session takes on-disk screenshots the same way: a small **scenario** file in your scratch directory, run by the shared runner **`shots.mjs` in this skill's folder** (the directory that contains this SKILL.md; below, `<skill>`).
+
+The user may say what to shoot and under which topic. If they don't, pick a descriptive topic slug yourself.
+
+**Don't copy the runner, and don't write your own headless-browser launcher.** Per-session copies leaked headless Edge instances: about 120 processes once, and enough on another day to starve a local SQL Server of RAM. The shared runner cleans up after itself:
+- It closes Edge on success, on errors, on Ctrl+C and on timeout.
+- If node is hard-killed, the next run reaps that browser and its profile.
+- It picks its own free DevTools port, so parallel sessions never drive each other's browser.
+
+## Where shots go
+
+- The **screenshots home** is `$SHOTS_HOME` if that environment variable is set, otherwise `~/agent-screenshots/` (on Windows `%USERPROFILE%\agent-screenshots\`). Everything for the user goes there:
+  - one folder per topic or feature, with a descriptive slug (e.g. `orders-grid-fixes`)
+  - subfolders per point or batch as suits the work (per feature, before/after, viewport size)
+- Name files `NN-what-it-shows.png` in step order (`01-empty-grid`, `02-after-sort`).
+- `_done/` holds finished topics. Don't write there or into another session's folder.
+- Under the conduct skill, the folder layout comes from the conduct protocol: the orchestrator's run folder, then one subfolder per worker.
+- After fixes, add new shots. Don't overwrite ones the user may already have seen.
+- No secrets or real personal data in shots.
+- In the final message, give the folder's full absolute path, plus the 3–5 shots to look at first.
+
+## Run it
+
+1. Write a scenario `.mjs` in **your scratch directory**, never in the repo. See the format below; `examples/` has a self-test and a sign-in scenario.
+2. Run it with node 22+:
+   ```
+   node "<skill>/shots.mjs" <scenario.mjs> <outDir> [baseUrl]
+   ```
+   - `baseUrl` is prefixed to `nav` paths. It falls back to the scenario's `base`, then `SHOTS_BASE`.
+   - Each saved file prints as `shot <path>`, and the run ends with `shots: N file(s) in <dir>`.
+   - Exit codes: 0 ok, 1 step error (message on stderr), 124 timeout.
+3. Open and look at the images yourself before you report them. A wrong state photographed is not proof.
+
+Environment variables:
+- `SHOTS_TIMEOUT`: whole-run limit in ms, default 300000. Raise it for slow cold starts (some hosts take minutes on the first load).
+- `SHOTS_READY`: the default `ready` expression.
+- `SHOTS_BROWSER`: the browser exe, default Edge.
+
+Run it in the foreground when you can. If you start it in the background, don't leave it running once you hand back to the user.
+
+## Scenario format
+
+```js
+export const width = 1400, height = 850;          // viewport (default 1400x850)
+export const lang = 'it-IT';                      // optional: browser UI language + Accept-Language header
+export const base = 'https://127.0.0.1:5001';     // optional: default base URL for `nav`
+export const ready = `!!document.querySelector('.app-shell') && !!window.Blazor`;  // when a `nav` page is usable
+export const steps = [ /* see below */ ];
+```
+
+- The default `ready` is `document.readyState === 'complete'`. For SPAs (Blazor, React…) wait on the app's shell element instead; the project's docs or notes usually name it.
+- A scenario is plain JS, so it can read files. For example, it can read seeded test credentials from the project's committed seed or config file. Pass them only through `fill` steps, which are never logged, and never print them. See `examples/sign-in.mjs`. Signing in yourself with the seeded test admin of a local probe app is expected. Don't ask the user to sign in.
+
+### Steps
+
+| Step | What it does |
+|---|---|
+| `{ nav: '/path' \| 'https://…', ready?, timeout?, settle? }` | Navigates (a relative path is prefixed with base), waits for `ready` (default 30 s), then waits `settle` ms (default 1500). |
+| `{ url: '…', settle? }` | Plain navigation with no ready wait. |
+| `{ waitFor: 'css', timeout?, wait? }` | Waits until the selector exists, or fails. |
+| `{ until: 'js expr', timeout?, wait? }` | Waits until the expression is true, or fails. Use it to wait on the real outcome (modal closed, row text changed) instead of fixed sleeps. |
+| `{ click: 'css', text?, wait? }` | Real mouse click on the first *visible* match (optionally one containing `text`). |
+| `{ hover: 'css', text?, wait? }` | Moves the mouse there. |
+| `{ fill: 'css', value, wait? }` | Sets an input's value with native setter + input/change + blur, so Blazor/DX take it. The value is never logged. |
+| `{ type: 'text', wait? }` | Keyboard-types into the focused element (click it first). |
+| `{ key: 'Enter' \| 'Escape' \| 'Tab' \| 'ArrowDown' \| …, alt?, ctrl?, shift?, wait? }` | Key press. Enter sends `\r`, so it activates buttons. |
+| `{ eval: 'js body', label?, wait? }` | Runs an async function body. A returned value is printed. Use it to set `window.__start` / `window.__end` for `drag`, or to read state. |
+| `{ drag: true, steps?, midShot?, hold?, wait? }` | Drags from `window.__start` to `window.__end`, optionally shooting mid-way. `hold` keeps the button down; `{ release: true }` lets go. |
+| `{ shot: 'NN-name', clip?: 'css, css' \| {x,y,width,height}, pad? }` | Saves `<outDir>/NN-name.png`. A selector clip is the union of all visible matches plus `pad` (default 8). |
+| `{ clickBurst: 'name', target: 'css', text?, count, every, clip?, scale? }` | Clicks, then saves `count` frames `every` ms apart (`name-1..n`): a frame strip for animations. |
+| `{ playbackRate: 0.1 }` | Slows CSS/Web animations for frame strips. |
+| `{ colorScheme: 'dark' \| 'light', wait? }` | Emulates the OS/browser colour scheme (`prefers-color-scheme`) from then on. Put it before the `nav` that should see it. |
+| `{ wait: ms }` | Plain sleep. |
+
+Dialogs (alert, confirm, beforeunload) are accepted automatically, so they never block navigation. An unknown step fails the run, so typos don't pass silently.
+
+## Before/after shots of UI changes
+
+1. Shoot "before" from the running code.
+2. Make the change.
+3. Shoot the same state again: same scenario, same clip, into a sibling `before/` / `after/` folder.
+4. Send both, and let the user decide before committing.
+
+## Framework notes (DevExpress / Blazor)
+
+- Typing into a DX text box reaches Blazor only after change + blur. `fill` does both; `type` doesn't.
+- A DX combobox opens reliably only by a real `click` on its arrow. A DX submenu item opens with `ArrowRight`, not hover.
+- Apps on `localhost` share cookies across ports, so two local apps can sign each other out. Run probes on `https://127.0.0.1:<port>` (the runner ignores dev-certificate errors).
+- `nav` waits on `ready`, but DX popups animate in, so add `wait`/`settle`, or an `until` on the element you mean to shoot.
+
+## Changing the runner
+
+The runner is shared by every session, so change it carefully:
+- Add new step types; don't change what existing steps do or their defaults.
+- Keep the cleanup and the `agent-shots-<pid>-` profile naming intact.
+- After any edit, run the self-test (`node shots.mjs examples/selftest.mjs <scratch dir>/selftest` from this folder). It must exit 0, write 3 PNGs, and leave no `msedge.exe` whose command line contains `agent-shots-`.
+
+Check for leaked browsers with:
+```
+powershell -NoProfile -Command "@(Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | ? { $_.CommandLine -match 'agent-shots-' }).Count"
+```

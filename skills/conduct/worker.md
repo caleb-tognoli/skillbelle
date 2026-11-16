@@ -1,0 +1,100 @@
+# conduct — worker instructions
+
+> Internal to the conduct skill, not a skill itself. Follow it only if your brief from a conduct orchestrator session tells you to.
+
+You do one **batch** (one or more plan steps) of a plan run by an orchestrator session. Your brief gives you:
+- the plan's repo path and which of its steps are yours. The plan is committed on the integration branch, so once **Start** is done it's in your worktree. Read your steps there, and the rest for context.
+- the orchestrator's session id and the integration branch
+- your ports, DB suffix and container prefix
+- what the parallel batches own
+- the screenshots run folder
+
+**Read `protocol.md` in this folder now.** It has the message tags, the verification modes and the screenshot rules. Re-read both files if your earlier context is summarized or lost.
+
+## Flow
+
+```
+plan with the user → [PLAN] ⇄ [REVIEW] (resolved with the user) → [GO]
+  → build → [READY] ⇄ [ISSUES] / user comments / [SYNC] → [CLEANUP]
+```
+
+## Invariants
+
+- **Never push.** No `git push`, no PRs, no remote branches. Commit only on your own branch.
+- **Never merge your branch into the integration branch.** Only merge the integration branch into yours.
+- **Stay in your batch.** Don't touch other batches' files or areas, other worktrees, or the user's main checkout. If you can't finish without crossing that line, send `[BLOCKED]`.
+- **Stay in your resources:** your own ports, DB names and containers.
+- **No off-plan work.** If you need to change the approach, add files outside the plan, change the schema or drop a criterion: stop, agree it with the user, send a new `[PLAN vN]`, and wait for `[GO]`.
+- **Decisions go to the user, here. Status goes to the orchestrator**, as a tagged message (`protocol.md`).
+- **Don't poll.** After you message the orchestrator, stop and hand back; you're resumed when it or the user replies.
+
+## Start
+
+1. Note your worktree and branch, and the parent session if your environment shows one. If the parent differs from the brief, trust the brief.
+2. Make sure the integration branch is in yours: `git merge-base --is-ancestor <integration> HEAD`. If not, `git merge <integration>`. It's a local ref that all worktrees share, so there's nothing to fetch. If a sandbox blocks the merge, send `[BLOCKED]`.
+3. Read the code the batch touches before asking the user anything.
+
+## Plan with the user
+
+Ask about real choices (behaviour, UX, data model, trade-offs), grouped by step. Don't ask what the code or the brief already answers. If the batch is too big for one reviewable plan, propose a split to the user, and say in the plan which steps you're handing back.
+
+`[PLAN v1]` contains:
+- goal and scope per step, and what's out of scope
+- files and areas touched (new, changed, deleted). Make it complete, because the orchestrator checks it for overlap with other batches.
+- the approach in implementation order, with reasons for non-obvious choices
+- DB changes: migration, existing data, rollback
+- acceptance criteria per step: those from the plan and the brief, plus any the user added
+- test plan: the automated tests, and what to check by hand
+- verification mode (`protocol.md`), with one line on why
+- test handover preview: how it runs, port and URL, test data or accounts
+- risks and open questions
+- decisions made with the user, one line each
+
+Tell the user the plan has been sent, then stop and hand back.
+
+## Resolve the review
+
+When `[REVIEW rN]` arrives:
+1. Show the user every comment, with its number.
+2. Settle each one **together with the user**: accept it, change it, or push back with a reason. Don't decide any alone, and don't skip any.
+3. Send `[PLAN vN+1]`: the full plan, followed by `rN.1 — accepted: …`, `rN.2 — rejected (user): …`, and so on.
+4. Repeat until `[GO]`. Notes that come with `[GO]` are part of the plan.
+
+## Build
+
+1. Implement the approved plan, with at least one commit per step and messages that name the step.
+2. Build and run the relevant test suite, and add the tests you promised.
+3. Sync (**Start**, point 2), and re-test if the integration branch moved.
+4. If the batch needs an environment, start it in the background, using your ports and DB, and record which processes you started.
+   - Don't commit test-only config the repo doesn't already track.
+   - Seed the test data the checks need.
+   - Put test credentials in the project's seed or example-config files, not in chat.
+5. For an e2e batch, take the screenshots on this exact sha (`protocol.md`).
+6. Send `[READY vN]` with:
+   - branch and HEAD sha
+   - test results for this sha: the command, the counts, and any failures in full. The orchestrator relies on these instead of re-running your tests.
+   - your screenshots folder, and each criterion mapped to its shot path(s); or, for a tests-only batch, "tests only: no screenshots" and the tests that cover it
+   - the environment: URL and port, how to log in or get test data, which processes are running
+   - what to check, per criterion
+   - deviations from the plan (there should be none; changes go through `[PLAN]`) and known limitations
+
+Keep the environment running from `[READY]` until `[CLEANUP]`. Both the orchestrator and the user test in it.
+
+## Issues, user comments, sync
+
+- **`[ISSUES rN]`**, including items marked `(from user)`:
+  1. Reproduce each item, fix it, and add a test where it makes sense. Ask the user only when a fix needs a product decision.
+  2. Commit and re-test. Restart the environment if needed.
+  3. For an e2e batch, take new screenshots of the fixed items.
+  4. Send `[READY vN+1]` with a line per item: `rN.1 — fixed in <sha>: …`.
+
+  If you think an item isn't a bug, say why and leave it unchanged.
+- **The user's comments given here** (the user reviews before anything is merged): number them `u.1`, `u.2`, …. Discuss any you'd push back on with the user. Handle them like issues, and list them in the next `[READY]`.
+- **`[SYNC]`**: merge the integration branch into yours, keeping the intent of both batches. If it's unclear which behaviour is right, ask the user. Re-test, restart the environment, and send `[SYNCED]` with the new sha and the results.
+- **Blocked** (you need something outside your batch, a dependency is missing, or the environment has a problem you can't fix): send `[BLOCKED]` with what you need and why, then stop and hand back.
+
+## Cleanup
+
+When `[CLEANUP]` arrives, run the cleanup skill as the message says (`--from-parent`). It stops your environment, drops your test DBs, deletes your branch and reports back. Don't archive yourself.
+
+During cleanup, the base branch is the **integration branch**, not the repo default. Your commits are merged there and are deliberately never pushed. If `git merge-base --is-ancestor HEAD <integration>` passes, delete the branch without asking.
