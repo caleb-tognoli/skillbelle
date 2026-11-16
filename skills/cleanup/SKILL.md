@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: Make the current agent session clean up after itself and close - stop every process it started, delete probe files, throwaway projects and test databases it created, delete its own worktree and branch, have the sub-sessions it started do the same, then archive the session. Use only when the user explicitly asks to run cleanup, or when the parent session that started this one asks for it. Never run it on your own initiative.
+description: Make the current agent session clean up after itself and close - first settle loose ends (deferred work and missed fixes are either discussed and done now, or put on the project's ideas board for later), then stop every process it started, delete probe files, throwaway projects and test databases it created, delete its own worktree and branch, have the sub-sessions it started do the same, then archive the session. Use only when the user explicitly asks to run cleanup, or when the parent session that started this one asks for it. Never run it on your own initiative.
 ---
 
 # cleanup — leave no trace, then archive
@@ -17,6 +17,26 @@ Options the request may carry:
 - Never touch the user's own terminals, the default/base branch, files that existed before the session, or shared/production databases.
 - Things that cannot be recovered and weren't clearly throwaway (uncommitted edits, commits that have not landed anywhere — see step 5.1; a squash-merged branch HAS landed — remote branches) need one confirmation from the user, all batched into a single question, unless `--force` was passed.
 - Keep a running list of what you removed, what you skipped and why; it becomes the final report.
+
+## 0. Loose ends first
+
+Before anything is stopped, deleted or checked for landing, ask yourself: **is there still something to do in this session?** Once the worktree and branch are gone, this session's knowledge of them goes too.
+
+1. **Collect** them from this session's history (and from children's reports, if any arrived already):
+   - work that was deferred: "later", "follow-up", "out of scope for now", "next step", a pending item on your task list, a step of the plan never done;
+   - fixes that were missed: a bug or edge case you noticed but didn't fix, review findings not applied, a test you skipped or left failing, a warning you meant to come back to, a `TODO`/`FIXME` you added to the diff;
+   - promises: anything you told the user you would do, or anything they asked for that isn't done.
+
+   Skip what's already tracked somewhere else (an idea on the project's ideas board, an open issue or PR, a task another session owns) and say so in the report. If you find nothing, say "no loose ends" in the report and go on to step 1.
+2. **Judge each one: now, or later?** Use what the user said in this conversation, and in earlier ones if your environment exposes them (notes, memory, previous sessions on the same work), as the main evidence of what they want.
+   - **Now** when leaving it would break or degrade what this session delivered (a bug in the new code, a failing test or build, a security or data-loss risk), when the user asked for it to be part of this work or asked for it before finishing, or when it's a small fix to this session's own change that would otherwise be lost with the branch.
+   - **Later** when the user already said "later" or "not now" about it, or it's new scope (a feature or improvement beyond the task), or it's sizable or in an unrelated area.
+3. **Later items go on the project's ideas board**, so they can be picked up afterwards (`ideas pick`). Use the board and the idea file format from the `ideas` skill (its section 0). If the project has no board yet, create its folder, `README.md` and five status folders. Write each item to `1-new/` with the next free number and `scope: cleanup`. Fill `## Context` and `## Approach` from what this session learned: paths, functions, current behavior, why it was deferred. The file must stand on its own, because this session won't be around to explain it. Add the log line `<date> · new · deferred during cleanup of "<session title>": <why later>`. If a close idea is already on the board, add what you know to that file instead (with a log line). List the numbers in the report.
+4. **Now items are discussed before cleanup goes on.** Don't fix them silently, and don't drop them silently either. Put them all in one message, each with what it is, why it's "now", and what you propose to do:
+   - to the **user** normally;
+   - to the **parent session** with `--from-parent`: send them with `[BLOCKED]` (for a `conduct` worker) or a plain message, and wait for its answer. The parent decides, or asks the user.
+
+   Then do what was decided. Fix it here, commit, and get it landed the same way as the rest of the work (with `--from-parent`, the parent re-merges it before you go on). Or move it to the board as in item 3. Or drop it, and record that in the report. Continue with step 1 only when every now item is settled.
 
 ## 1. Learn who you are
 
@@ -89,7 +109,7 @@ Skip this step if you started no separate sessions. Sub-agents that ran inside y
 
 ## 6. Report
 
-Write a short report: removed (processes, files, projects, DBs, branch/worktree), skipped and why, and anything the user still needs to handle (remote sub-sessions, kept branches with open PRs, things you weren't sure were yours).
+Write a short report: loose ends from step 0 (fixed now, deferred to the board with their numbers, dropped, or "no loose ends"), removed (processes, files, projects, DBs, branch/worktree), skipped and why, and anything the user still needs to handle (remote sub-sessions, kept branches with open PRs, things you weren't sure were yours).
 
 - With `--from-parent`: stop here with that report. Do not archive yourself.
 - Otherwise continue to step 7.

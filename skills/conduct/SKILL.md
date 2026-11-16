@@ -150,7 +150,8 @@ When a batch is ready in your view, it's ready for the user's review, not for me
 ## Clean up a worker
 
 1. Send: `[CLEANUP] Run the cleanup skill now with "--from-parent". Your branch is merged into <integration>. Clean up everything you and your sub-sessions created, do NOT archive yourself, and finish with a short report of what you removed and skipped.`
-2. When its report arrives:
+2. If it answers with `[BLOCKED]` and a list of loose ends (cleanup's step 0), settle each one first. Decide yourself where the plan and the user's earlier answers already settle it, and ask the user otherwise. The options: fix it in the worker (then test and merge again as usual), put it on the ideas board, or drop it. Send the decisions back, and the worker carries on with cleanup.
+3. When its report arrives:
    - Archive the worker session, with reason "batch merged" (or ask the user to, if you can't).
    - Remove its worktree (its `cwd` from the session list) and branch now that its process is gone. Archiving alone often leaves the folder, because the app parks it for reuse:
      ```
