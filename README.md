@@ -7,8 +7,10 @@ Personal [Agent Skills](https://agentskills.io/specification) that work with any
 | [`screenshots`](skills/screenshots/SKILL.md) | Saves on-disk screenshots of a running web app with a shared headless-Edge runner that never leaks browsers. | Windows, Microsoft Edge, Node.js 22+ |
 | [`conduct`](skills/conduct/SKILL.md) | Runs an implementation plan as an orchestrator: batches → one worker session per batch (own worktree and branch) → plan review → test → user review → local merge → cleanup. | git, plus an agent that can start separate sessions and message them (otherwise you relay by hand) |
 | [`cleanup`](skills/cleanup/SKILL.md) | Makes a session stop its processes, delete its probe files, test DBs, worktree and branch (after checking the work landed), then archive itself. | git, PowerShell 7 (`pwsh`) for `landed.ps1` |
+| [`grilling`](skills/grilling/SKILL.md) | Interviews you one question at a time about a plan or design, walking its decision tree, then critiques the answers together until you agree. | Nothing (uses the agent's multiple-choice question tool if it has one) |
+| [`ideas`](skills/ideas/SKILL.md) | Brainstorms a project backlog sorted into Quick wins → Moonshots and tracks each idea's status on a board: `IDEAS.md` in the project, or a shared hosted page where the agent can publish one. | Nothing for the file board; the claude.ai Artifact runtime for the hosted board |
 
-`conduct` uses `screenshots` for e2e batches and `cleanup` for worker teardown, so install all three together.
+`conduct` uses `screenshots` for e2e batches and `cleanup` for worker teardown, so install those three together. `grilling` and `ideas` stand alone.
 
 ## Install
 
@@ -48,7 +50,7 @@ To set it up the same way on every machine, put this in `~/.claude/settings.json
 ```
 
 Notes:
-- Skills show up as `/skillbelle:screenshots`, `/skillbelle:conduct`, `/skillbelle:cleanup`; the bare names also work when nothing else uses them.
+- Skills show up as `/skillbelle:screenshots`, `/skillbelle:conduct`, `/skillbelle:cleanup`, `/skillbelle:grilling`, `/skillbelle:ideas`; the bare names also work when nothing else uses them.
 - If you had these skills in `~/.claude/skills/`, delete those copies so they don't load twice.
 - **Private repo:** background updates use your machine's git credentials non-interactively. A `GITHUB_TOKEN`/`GH_TOKEN` variable alone isn't enough: run `gh auth login` then `gh auth setup-git`, or have an SSH key loaded in ssh-agent. Without a GitHub SSH key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1`.
 
@@ -103,7 +105,7 @@ Cursor's GitHub import needs a `.cursor-plugin/` manifest, which this repo doesn
 gemini skills install https://github.com/caleb-tognoli/skillbelle.git --path skills/conduct
 ```
 
-Repeat with `--path skills/screenshots` and `--path skills/cleanup`. Gemini CLI also reads `~/.agents/skills`, so the cross-agent installer works too. (Gemini CLI has been succeeded by Antigravity, which installs plugins with `agy plugin install https://github.com/caleb-tognoli/skillbelle`.)
+Repeat with `--path skills/screenshots`, `--path skills/cleanup`, `--path skills/grilling` and `--path skills/ideas`. Gemini CLI also reads `~/.agents/skills`, so the cross-agent installer works too. (Gemini CLI has been succeeded by Antigravity, which installs plugins with `agy plugin install https://github.com/caleb-tognoli/skillbelle`.)
 
 ### Manual: clone and link (auto-update with a scheduled pull)
 
@@ -116,13 +118,13 @@ git clone https://github.com/caleb-tognoli/skillbelle.git ~/src/skillbelle
 Windows (directory junctions, no admin needed), e.g. for Claude Code:
 
 ```bat
-for %s in (screenshots conduct cleanup) do mklink /J "%USERPROFILE%\.claude\skills\%s" "%USERPROFILE%\src\skillbelle\skills\%s"
+for %s in (screenshots conduct cleanup grilling ideas) do mklink /J "%USERPROFILE%\.claude\skills\%s" "%USERPROFILE%\src\skillbelle\skills\%s"
 ```
 
 macOS/Linux:
 
 ```bash
-for s in screenshots conduct cleanup; do ln -s ~/src/skillbelle/skills/$s ~/.claude/skills/$s; done
+for s in screenshots conduct cleanup grilling ideas; do ln -s ~/src/skillbelle/skills/$s ~/.claude/skills/$s; done
 ```
 
 Keep it current with `git -C ~/src/skillbelle pull --ff-only` (by hand, from a scheduled task/cron job, or from your agent's session-start hook if it has one).

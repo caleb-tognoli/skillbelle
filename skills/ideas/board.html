@@ -1,0 +1,444 @@
+<title>__PROJECT__ Ideas</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: a header that counts every status, a filter row, then a four-lane board (New → Done) with rejected ideas folded below. Phones show one lane at a time. */
+:root {
+  --bg: #f5f6f3;
+  --surface: #ffffff;
+  --raised: #eceee9;
+  --line: #dadcd5;
+  --ink: #1d211c;
+  --muted: #646b62;
+  --accent: #2f6b4f;
+  --accent-soft: #dcebe2;
+  --quick: #2f7d4f;   --quick-bg: #def0e3;
+  --easy: #2c6a8f;    --easy-bg: #dcebf4;
+  --medium: #946100;  --medium-bg: #f6ead0;
+  --hard: #a5372c;    --hard-bg: #f5ddd9;
+  --moon: #6a4bb0;    --moon-bg: #e8e1f6;
+  --danger: #a5372c;
+  --shadow: 0 1px 2px rgb(20 30 20 / 6%), 0 4px 14px rgb(20 30 20 / 5%);
+  --f-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131613; --surface: #1b1f1b; --raised: #242924; --line: #313731; --ink: #e6e9e3; --muted: #9aa196;
+    --accent: #7cc59f; --accent-soft: #23372c;
+    --quick: #7fcf9b; --quick-bg: #1f3426; --easy: #84bde0; --easy-bg: #1d2e3a; --medium: #e3b45a; --medium-bg: #3a2f18;
+    --hard: #ee8e82; --hard-bg: #3d221f; --moon: #b9a2f0; --moon-bg: #2c2440; --danger: #ee8e82;
+    --shadow: 0 1px 2px rgb(0 0 0 / 30%); color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #131613; --surface: #1b1f1b; --raised: #242924; --line: #313731; --ink: #e6e9e3; --muted: #9aa196;
+  --accent: #7cc59f; --accent-soft: #23372c;
+  --quick: #7fcf9b; --quick-bg: #1f3426; --easy: #84bde0; --easy-bg: #1d2e3a; --medium: #e3b45a; --medium-bg: #3a2f18;
+  --hard: #ee8e82; --hard-bg: #3d221f; --moon: #b9a2f0; --moon-bg: #2c2440; --danger: #ee8e82;
+  --shadow: 0 1px 2px rgb(0 0 0 / 30%); color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--f-body); }
+.wrap { max-width: 1320px; margin: 0 auto; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 20px; }
+h1, h2, h3 { font-family: var(--f-display); margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(26px, 4vw, 34px); letter-spacing: -0.01em; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.num { font-family: var(--f-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+header { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 24px; }
+header .intro { min-width: 0; flex: 1 1 380px; display: flex; flex-direction: column; gap: 6px; }
+.eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.summary { color: var(--muted); max-width: 68ch; margin: 0; }
+.lastrun { font-size: 13px; color: var(--muted); }
+.btn { display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); padding: 7px 14px; font-weight: 500; }
+.btn:hover { background: var(--raised); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.danger { color: var(--danger); }
+
+.statusbar { display: flex; flex-wrap: wrap; gap: 8px; }
+.stat { display: flex; align-items: baseline; gap: 8px; padding: 8px 14px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); text-align: left; }
+.stat b { font-family: var(--f-display); font-size: 20px; font-variant-numeric: tabular-nums; }
+.stat span { font-size: 13px; color: var(--muted); }
+.stat[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chip { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 4px 12px; font-size: 13px; color: var(--muted); }
+.chip[aria-pressed="true"] { color: var(--ink); background: var(--raised); border-color: var(--muted); }
+.filters input[type="search"], .filters select { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 5px 10px; font-size: 14px; }
+.filters input[type="search"] { flex: 1 1 200px; min-width: 0; max-width: 320px; margin-left: auto; }
+
+.board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.lane { min-width: 0; display: flex; flex-direction: column; gap: 10px; background: var(--raised); border-radius: 12px; padding: 12px; }
+.lane h2 { font-size: 15px; display: flex; align-items: baseline; gap: 8px; padding: 2px 4px; }
+.lane h2 .count { font-family: var(--f-mono); font-size: 12px; color: var(--muted); font-weight: 500; }
+.lane .empty { font-size: 13px; color: var(--muted); padding: 10px 4px; }
+.card { width: 100%; text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--shadow); }
+.card:hover { border-color: var(--muted); }
+.card .top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.card h3 { font-family: var(--f-body); font-size: 14.5px; font-weight: 600; line-height: 1.35; }
+.card p { margin: 0; font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.card .who { font-size: 12px; color: var(--muted); }
+.pill { font-size: 11.5px; font-weight: 600; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.tag { font-size: 11.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; }
+.s-quick { color: var(--quick); background: var(--quick-bg); }
+.s-easy { color: var(--easy); background: var(--easy-bg); }
+.s-medium { color: var(--medium); background: var(--medium-bg); }
+.s-hard { color: var(--hard); background: var(--hard-bg); }
+.s-moonshot { color: var(--moon); background: var(--moon-bg); }
+.card .top .num { margin-left: auto; }
+
+details.rejected { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
+details.rejected summary { cursor: pointer; font-family: var(--f-display); font-weight: 600; }
+.rej-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; }
+.rej-list li { border-top: 1px solid var(--line); }
+.rej-list button { width: 100%; text-align: left; background: none; border: 0; padding: 9px 0; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 2px 10px; }
+.rej-list .t { font-weight: 500; }
+.rej-list .why { grid-column: 2; font-size: 13px; color: var(--muted); }
+
+.note { font-size: 13px; color: var(--muted); }
+.note.warn { color: var(--medium); }
+
+dialog { width: min(560px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); padding: 0; box-shadow: 0 20px 60px rgb(0 0 0 / 30%); }
+dialog::backdrop { background: rgb(10 14 10 / 45%); }
+dialog form { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.dlg-head { display: flex; align-items: center; gap: 10px; }
+.dlg-head h2 { font-size: 18px; }
+.dlg-head .x { margin-left: auto; border: 0; background: none; font-size: 22px; line-height: 1; color: var(--muted); padding: 2px 6px; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.field label { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.field input, .field textarea, .field select { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 7px 10px; width: 100%; }
+.field textarea { resize: vertical; min-height: 64px; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg button { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 5px 11px; font-size: 13.5px; }
+.seg button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); font-weight: 600; }
+.mono { font-family: var(--f-mono); font-size: 12.5px; }
+.dlg-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dlg-foot .meta { font-size: 12px; color: var(--muted); margin-right: auto; }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: contents; }
+
+@media (max-width: 900px) {
+  .board { grid-template-columns: minmax(0, 1fr); }
+  .board .lane:not(.active) { display: none; }
+  .filters input[type="search"] { margin-left: 0; max-width: none; }
+}
+@media (max-width: 480px) { .row { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: no-preference) { .card { transition: border-color .15s; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="intro">
+      <span class="eyebrow">Idea backlog</span>
+      <h1 id="project">__PROJECT__</h1>
+      <p class="summary" id="summary"></p>
+      <span class="lastrun" id="lastrun"></span>
+    </div>
+    <button class="btn primary" id="add" type="button" hidden>+ Add idea</button>
+  </header>
+
+  <div class="statusbar" id="statusbar" role="group" aria-label="Lanes"></div>
+
+  <div class="filters" role="group" aria-label="Filters">
+    <span id="sizechips" class="filters"></span>
+    <select id="tagfilter" aria-label="Kind">
+      <option value="">All kinds</option>
+      <option>Feature</option><option>Improve</option><option>UX</option><option>General</option>
+    </select>
+    <input id="search" type="search" placeholder="Search ideas" aria-label="Search ideas">
+  </div>
+
+  <p class="note" id="loadnote">Loading the backlog…</p>
+  <div class="board" id="board"></div>
+  <details class="rejected" id="rejected" hidden>
+    <summary>Rejected <span class="num" id="rejcount"></span></summary>
+    <ul class="rej-list" id="rejlist"></ul>
+  </details>
+</div>
+
+<dialog id="dlg" aria-labelledby="dlg-title">
+  <form id="form" method="dialog">
+    <div class="dlg-head">
+      <span class="num" id="dlg-num"></span>
+      <h2 id="dlg-title">Idea</h2>
+      <button class="x" type="button" id="dlg-close" aria-label="Close">×</button>
+    </div>
+    <fieldset id="fs">
+      <div class="field"><label for="f-title">Title</label><input id="f-title" required maxlength="140"></div>
+      <div class="field"><label for="f-summary">What and why</label><textarea id="f-summary" rows="3" maxlength="1200"></textarea></div>
+      <div class="row">
+        <div class="field"><label for="f-size">Difficulty</label><select id="f-size"></select></div>
+        <div class="field"><label for="f-tag">Kind</label><select id="f-tag"><option>Feature</option><option>Improve</option><option>UX</option><option>General</option></select></div>
+      </div>
+      <div class="field"><label for="f-where">Where in the code</label><input id="f-where" class="mono" maxlength="300" placeholder="src/…"></div>
+      <div class="field"><label id="l-status">Status</label><div class="seg" id="f-status" role="group" aria-labelledby="l-status"></div></div>
+      <div class="field"><label for="f-note" id="l-note">Notes</label><textarea id="f-note" rows="2" maxlength="1200"></textarea></div>
+      <div class="field"><label for="f-ref">Commit or PR</label><input id="f-ref" class="mono" maxlength="300" placeholder="Link or hash, once it ships"></div>
+    </fieldset>
+    <div class="dlg-foot">
+      <span class="meta" id="dlg-meta"></span>
+      <span class="note warn" id="dlg-err" hidden></span>
+      <button class="btn" type="button" id="dlg-cancel">Close</button>
+      <button class="btn primary" type="submit" id="dlg-save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+(() => {
+  const SIZES = [["quick", "Quick win"], ["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"], ["moonshot", "Moonshot"]];
+  const SIZE_LABEL = Object.fromEntries(SIZES);
+  const SIZE_ORDER = Object.fromEntries(SIZES.map(([k], i) => [k, i]));
+  const LANES = [["new", "New"], ["planned", "Planned"], ["in_progress", "In progress"], ["done", "Done"]];
+  const STATUSES = [...LANES, ["rejected", "Rejected"]];
+  const STATUS_LABEL = Object.fromEntries(STATUSES);
+
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props = {}, ...kids) => {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "class") n.className = v;
+      else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+      else if (v !== undefined && v !== null && v !== false) n.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids) if (kid != null) n.append(kid);
+    return n;
+  };
+
+  let ideas = [];
+  let meta = {};
+  let names = {};
+  let db = null, user = null, myId = null;
+  let canWrite = false;
+  let lane = "new";
+  const filters = { sizes: new Set(), tag: "", q: "" };
+  let editing = null; // the idea open in the dialog, or {} for a new one
+  let draftStatus = "new";
+
+  const fmtDate = (iso) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    return isNaN(d) ? "" : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  };
+  const whoName = (id) => (!id ? "" : id === "claude" ? "Claude" : names[id] || "Someone");
+
+  function matches(i) {
+    if (filters.sizes.size && !filters.sizes.has(i.size)) return false;
+    if (filters.tag && i.tag !== filters.tag) return false;
+    if (filters.q) {
+      const hay = `${i.num} ${i.title} ${i.summary || ""} ${i.where || ""} ${i.note || ""}`.toLowerCase();
+      if (!hay.includes(filters.q)) return false;
+    }
+    return true;
+  }
+  const byDifficulty = (a, b) => (SIZE_ORDER[a.size] ?? 9) - (SIZE_ORDER[b.size] ?? 9) || a.num - b.num;
+
+  function renderHeader() {
+    if (meta.project) $("project").textContent = meta.project;
+    $("summary").textContent = meta.summary || "";
+    $("summary").hidden = !meta.summary;
+    $("lastrun").textContent = meta.lastRunAt
+      ? `Last brainstorm ${fmtDate(meta.lastRunAt)}${meta.lastRunScope ? ` · ${meta.lastRunScope}` : " · whole project"}`
+      : "";
+  }
+
+  function renderStatusbar() {
+    const bar = $("statusbar");
+    bar.replaceChildren();
+    for (const [k, label] of LANES) {
+      const n = ideas.filter((i) => i.status === k).length;
+      bar.append(el("button", { class: "stat", type: "button", "aria-pressed": String(lane === k), onclick: () => { lane = k; render(); } },
+        el("b", {}, String(n)), el("span", {}, label)));
+    }
+  }
+
+  function renderFilters() {
+    const box = $("sizechips");
+    box.replaceChildren();
+    for (const [k, label] of SIZES) {
+      box.append(el("button", { class: "chip", type: "button", "aria-pressed": String(filters.sizes.has(k)),
+        onclick: () => { filters.sizes.has(k) ? filters.sizes.delete(k) : filters.sizes.add(k); render(); } }, label));
+    }
+  }
+
+  function card(i) {
+    const who = i.status === "in_progress" && i.updatedBy ? `Started by ${whoName(i.updatedBy)}` :
+      i.status === "done" && i.ref ? `Shipped · ${i.ref}` : null;
+    return el("button", { class: "card", type: "button", onclick: () => openIdea(i) },
+      el("div", { class: "top" },
+        el("span", { class: `pill s-${i.size}` }, SIZE_LABEL[i.size] || i.size),
+        i.tag ? el("span", { class: "tag" }, i.tag) : null,
+        el("span", { class: "num" }, `#${i.num}`)),
+      el("h3", {}, i.title),
+      i.summary ? el("p", {}, i.summary) : null,
+      who ? el("span", { class: "who" }, who) : null);
+  }
+
+  function renderBoard() {
+    const board = $("board");
+    board.replaceChildren();
+    const shown = ideas.filter(matches);
+    for (const [k, label] of LANES) {
+      const items = shown.filter((i) => i.status === k).sort(byDifficulty);
+      const sec = el("section", { class: `lane${lane === k ? " active" : ""}`, "aria-label": label },
+        el("h2", {}, label, el("span", { class: "count" }, String(items.length))));
+      if (items.length === 0) sec.append(el("div", { class: "empty" }, ideas.length === 0 ? "" : "Nothing here."));
+      items.forEach((i) => sec.append(card(i)));
+      board.append(sec);
+    }
+    const rej = shown.filter((i) => i.status === "rejected").sort((a, b) => a.num - b.num);
+    $("rejected").hidden = rej.length === 0;
+    $("rejcount").textContent = String(rej.length);
+    $("rejlist").replaceChildren(...rej.map((i) => el("li", {},
+      el("button", { type: "button", onclick: () => openIdea(i) },
+        el("span", { class: "num" }, `#${i.num}`), el("span", { class: "t" }, i.title),
+        el("span", { class: "why" }, i.note || "No reason recorded.")))));
+  }
+
+  function render() {
+    renderHeader();
+    renderStatusbar();
+    renderFilters();
+    renderBoard();
+  }
+
+  // ----- dialog -----
+  function fillSelect(sel, pairs) { sel.replaceChildren(...pairs.map(([v, l]) => el("option", { value: v }, l))); }
+  fillSelect($("f-size"), SIZES);
+
+  function renderStatusSeg() {
+    $("f-status").replaceChildren(...STATUSES.map(([k, label]) => el("button", {
+      type: "button", "aria-pressed": String(draftStatus === k), disabled: !canWrite,
+      onclick: () => { draftStatus = k; renderStatusSeg(); },
+    }, label)));
+    $("l-note").textContent = draftStatus === "rejected" ? "Why it was rejected" : "Notes";
+  }
+
+  function openIdea(i) {
+    editing = i;
+    const isNew = !i.num;
+    draftStatus = i.status || "new";
+    $("dlg-num").textContent = isNew ? "" : `#${i.num}`;
+    $("dlg-title").textContent = isNew ? "New idea" : STATUS_LABEL[i.status] || "Idea";
+    $("f-title").value = i.title || "";
+    $("f-summary").value = i.summary || "";
+    $("f-size").value = i.size || "easy";
+    $("f-tag").value = i.tag || "Feature";
+    $("f-where").value = i.where || "";
+    $("f-note").value = i.note || "";
+    $("f-ref").value = i.ref || "";
+    $("fs").disabled = !canWrite;
+    $("dlg-save").hidden = !canWrite;
+    $("dlg-err").hidden = true;
+    const bits = [];
+    if (i.createdAt) bits.push(`Added ${fmtDate(i.createdAt)}${i.createdBy ? ` by ${whoName(i.createdBy)}` : ""}`);
+    if (i.updatedAt && i.updatedAt !== i.createdAt) bits.push(`changed ${fmtDate(i.updatedAt)}${i.updatedBy ? ` by ${whoName(i.updatedBy)}` : ""}`);
+    $("dlg-meta").textContent = bits.join(" · ");
+    renderStatusSeg();
+    $("dlg").showModal();
+  }
+  const closeDlg = () => $("dlg").close();
+  $("dlg-close").addEventListener("click", closeDlg);
+  $("dlg-cancel").addEventListener("click", closeDlg);
+  $("dlg").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeDlg(); });
+
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!db || !canWrite || !editing) return;
+    const now = new Date().toISOString();
+    const fields = {
+      title: $("f-title").value.trim(),
+      summary: $("f-summary").value.trim(),
+      size: $("f-size").value,
+      tag: $("f-tag").value,
+      where: $("f-where").value.trim(),
+      note: $("f-note").value.trim(),
+      ref: $("f-ref").value.trim(),
+      status: draftStatus,
+    };
+    if (!fields.title) return;
+    $("dlg-save").disabled = true;
+    try {
+      if (editing.num) {
+        const changed = Object.fromEntries(Object.entries(fields).filter(([k, v]) => (editing[k] ?? "") !== v));
+        if (Object.keys(changed).length) {
+          await db.collection("ideas").doc(editing.id).update({ ...changed, updatedAt: now, updatedBy: myId || "" });
+        }
+      } else {
+        let num = ideas.reduce((m, i) => Math.max(m, i.num || 0), 0) + 1;
+        let ref = db.collection("ideas").doc(`n${num}`);
+        while ((await ref.get()).exists) ref = db.collection("ideas").doc(`n${++num}`);
+        await ref.set({ ...fields, num, source: "board", createdAt: now, createdBy: myId || "", updatedAt: now, updatedBy: myId || "" });
+      }
+      closeDlg();
+    } catch (err) {
+      $("dlg-err").hidden = false;
+      $("dlg-err").textContent = err?.code === "invalid_argument"
+        ? "You can view this board but not change it. Ask the owner for Contributor access."
+        : err?.code === "quota_exceeded" ? "The board is full. Delete old rejected ideas to make room."
+        : "Couldn't save. Check your connection and try again.";
+    } finally {
+      $("dlg-save").disabled = false;
+    }
+  });
+
+  $("add").addEventListener("click", () => openIdea({}));
+  $("tagfilter").addEventListener("change", (e) => { filters.tag = e.target.value; render(); });
+  let qTimer;
+  $("search").addEventListener("input", (e) => {
+    clearTimeout(qTimer);
+    qTimer = setTimeout(() => { filters.q = e.target.value.trim().toLowerCase(); render(); }, 120);
+  });
+
+  async function resolveNames() {
+    if (!user) return;
+    const ids = [...new Set(ideas.flatMap((i) => [i.createdBy, i.updatedBy]).filter((id) => id && id !== "claude"))];
+    if (!ids.length) return;
+    try {
+      const ps = await user.profiles(ids);
+      let changed = false;
+      for (const id of ids) {
+        const n = ps[id]?.name || "";
+        if (n && names[id] !== n) { names[id] = n; changed = true; }
+      }
+      if (changed) render();
+    } catch {}
+  }
+
+  render();
+
+  (async () => {
+    [db, user] = await Promise.all([claude.use("db"), claude.use("user")]);
+    if (!db) {
+      $("loadnote").textContent = "Sign in to claude.ai to see this backlog.";
+      return;
+    }
+    if (user) {
+      try { myId = await user.id(); } catch {}
+      try { canWrite = (await user.can("data.write")) !== false; } catch { canWrite = true; }
+    }
+    $("add").hidden = !canWrite;
+
+    const slow = setTimeout(() => { $("loadnote").textContent = "Can't reach the backlog yet. It will appear when the connection returns."; }, 10000);
+    db.collection("ideas").onSnapshot((snap) => {
+      ideas = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((i) => typeof i.num === "number");
+      if (!snap.metadata.fromCache) clearTimeout(slow);
+      $("loadnote").hidden = ideas.length > 0;
+      if (!ideas.length && !snap.metadata.fromCache) {
+        $("loadnote").hidden = false;
+        $("loadnote").textContent = "No ideas yet. Run /ideas in Claude Code to brainstorm the first batch, or add one by hand.";
+      }
+      render();
+      resolveNames();
+    }, () => { clearTimeout(slow); $("loadnote").hidden = false; $("loadnote").textContent = "The backlog stopped updating. Reload the page to reconnect."; });
+
+    db.doc("board/meta").onSnapshot((snap) => { meta = snap.exists ? snap.data() : {}; render(); }, () => {});
+  })();
+})();
+</script>

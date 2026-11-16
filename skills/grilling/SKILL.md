@@ -1,0 +1,44 @@
+---
+name: grilling
+description: Grill the user relentlessly about a plan, decision, or idea, one question at a time, until there is a shared understanding. Use when the user wants to stress-test their thinking, asks to be grilled or interviewed about a design, or uses any 'grill' trigger phrase ("grill me", "grill this plan").
+---
+
+# grilling — a relentless interview
+
+Interview the user relentlessly until you reach a shared understanding. Map this as a **design tree**: every decision branches into the decisions that hang off it.
+
+## One question at a time
+
+The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven't heard yet. From the frontier, pick the **single most load-bearing question** (the one whose answer reshapes the most of the tree) and ask only that. Wait for the answer, update the tree, recompute the frontier, pick the next one. Never dump the frontier on the user as a list.
+
+If your environment has a tool for asking the user a multiple-choice question, ask every question with it, one question per call:
+
+- **Question:** one clear sentence ending in `?`. It must stand on its own: the user may see only the question dialog, so fold in any context they need (what you found, what the choice affects) in a few words.
+- **Short label** (if the tool has one): a chip of at most about 12 characters (e.g. "Storage", "Auth", "Scope").
+- **Options:** 2–4 genuinely different answers, each with a short label (1–5 words) and a description stating the trade-off or consequence. Put your recommended answer **first** and append ` (Recommended)` to its label. Don't add an "Other" option if the tool already offers free-text answers.
+- **Multi-select** only when the choices are not mutually exclusive (e.g. "Which platforms must it support?"). There, give a verdict on **every** option instead of marking one first: append ` (Recommended)` or ` (Not recommended)` to each label, and start each description with a few words on why you would or wouldn't select it.
+- If the tool can show a preview per option, use it when comparing concrete artifacts helps: code snippets, API shapes, file layouts, UI mockups.
+
+Bundle questions (2–4 in one call) only when they are tiny, fully independent, and none of their answers could change how you would word the others. When in doubt, ask one.
+
+Without such a tool, ask the single question in plain text with your recommended answer, worded so "yes" accepts it, and list the alternatives briefly.
+
+Between questions, never echo or restate what the user answered: they know what they picked. Write text only when it adds something: context the next question needs, pushback on an answer that looks wrong, a critique of a trade-off they may have missed, or a conflict with a fact you found. When it does, say as much as it takes; when it doesn't, go straight to the next question with no text at all.
+
+If the user answers with free text or adds notes, treat that as the real answer: it often opens branches you hadn't mapped, so re-plan before asking the next question.
+
+## Facts are yours, decisions are theirs
+
+Finding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (filesystem, code, tools, docs), find it yourself, or hand it to a helper agent with a fresh context if your environment has them; never ask the user for anything you could look up. Don't block on it: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait; keep asking other frontier questions meanwhile. The _decisions_ are the user's: put each to them and wait.
+
+## Finishing
+
+When the frontier is empty (every branch of the design tree visited, nothing left silently assumed), don't summarize the answers back to the user. Instead, **review all the answers together** as a critic would:
+
+- contradictions between decisions made in different branches
+- decisions that conflict with facts in the codebase or environment
+- combinations that are each fine alone but cause problems together (complexity, performance, security, maintenance, scope creep)
+- gaps: things the decisions imply but nobody decided
+- answers that look like defaults picked without much thought on something that matters
+
+Raise each problem you find as a new question (same one-at-a-time loop), with your recommended fix first. Repeat the review after those are settled. Only when the review turns up nothing, ask one final question: whether you have reached a shared understanding. Write a summary of the decisions only if it is genuinely useful (e.g. the plan will be handed to another agent or session, or the user asks for one). Do not act on the plan until the user confirms.
