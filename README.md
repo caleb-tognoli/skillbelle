@@ -4,7 +4,7 @@ Personal [Agent Skills](https://agentskills.io/specification) that work with any
 
 | Skill | What it does | Needs |
 |---|---|---|
-| [`screenshots`](skills/screenshots/SKILL.md) | Saves on-disk screenshots of a running web app to `~/skillbelle/screenshots/<project>/` with a shared headless-Edge runner that never leaks browsers. | Windows, Microsoft Edge, Node.js 22+ |
+| [`screenshots`](skills/screenshots/SKILL.md) | Saves on-disk screenshots of a running web app to `~/skillbelle/screenshots/<project>/` with a shared headless-Edge runner that never leaks browsers, and composes before/after pairs into one labelled side-by-side image. | Windows, Microsoft Edge, Node.js 22+ |
 | [`conduct`](skills/conduct/SKILL.md) | Runs an implementation plan as an orchestrator: batches → one worker session per batch (own worktree and branch) → plan review → test → user review → local merge → cleanup. | git, plus an agent that can start separate sessions and message them (otherwise you relay by hand) |
 | [`cleanup`](skills/cleanup/SKILL.md) | Makes a session settle loose ends (do now, or defer to the backlog), stop its processes, delete its probe files, test DBs, worktree and branch (after checking the work landed), update the backlog items it worked on and the project memory, then archive itself. | git 2.38+, PowerShell 7 (`pwsh`) for `landed.ps1` (any OS) and `remove-after-exit.ps1` (Windows only) |
 | [`grilling`](skills/grilling/SKILL.md) | Interviews you one question at a time about a plan or design, walking its decision tree, then critiques the answers together until you agree. Other skills run it whenever they need your decisions. | Nothing (uses the agent's multiple-choice question tool if it has one) |

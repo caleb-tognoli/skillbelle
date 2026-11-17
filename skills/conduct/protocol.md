@@ -37,7 +37,7 @@ Every plan declares one of two modes:
   - Check that the files exist and aren't empty, and look at them before you cite them.
 - **Where.** Everything goes in the project's folder in the screenshots home, both defined by the `screenshots` skill (`screenshots/<project>/` in the skillbelle folder: `$SKILLBELLE_HOME/screenshots/<project>/`, else `~/skillbelle/screenshots/<project>/`; that skill says how to find or create the project folder).
   - The orchestrator creates one run folder for the plan in the project folder, with a descriptive slug.
-  - Each worker creates its own descriptively named subfolder in it (e.g. `grid-paging-sorting`) and lays it out however suits the batch: per feature, before/after, viewport sizes.
+  - Each worker creates its own descriptively named subfolder in it (e.g. `grid-paging-sorting`) and lays it out however suits the batch: per feature, viewport sizes. Before/after pairs are composed into single side-by-side images as the `screenshots` skill describes, never split into `before/` and `after/` folders.
   - The orchestrator's extra shots go in its own subfolder.
   - Nobody writes in `_done/` or in another session's folder.
 - **Names** say what each shot shows.

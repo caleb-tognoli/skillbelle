@@ -20,7 +20,7 @@ The user may say what to shoot and under which topic. If they don't, pick a desc
 - The **screenshots home** is `screenshots/` in the **skillbelle folder**: `$SKILLBELLE_HOME` if that environment variable is set, otherwise `~/skillbelle/` (on Windows `%USERPROFILE%\skillbelle\`). So by default it's `~/skillbelle/screenshots/`. Create it if it's missing.
 - It holds one **project folder** per project (see **The project folder** below). Everything for the user goes in the current project's folder:
   - one folder per topic or feature, with a descriptive slug (e.g. `orders-grid-fixes`)
-  - subfolders per point or batch as suits the work (per feature, before/after, viewport size)
+  - subfolders per point or batch as suits the work (per feature, viewport size), but never separate `before/` and `after/` folders: a before/after pair is one side-by-side image (see **Before/after shots of UI changes**)
 - Name files `NN-what-it-shows.png` in step order (`01-empty-grid`, `02-after-sort`).
 - Each project folder has a `_done/` folder for finished topics. The user decides what goes there and what gets deleted: don't move, write or delete anything there yourself, and don't write into another session's folder.
 - Under the `conduct` skill, the folder layout comes from the conduct protocol: the orchestrator's run folder in the project folder, then one subfolder per worker.
@@ -109,10 +109,21 @@ Dialogs (alert, confirm, beforeunload) are accepted automatically, so they never
 
 ## Before/after shots of UI changes
 
-1. Shoot "before" from the running code.
+A before or an after shot on its own doesn't say which state it shows, so the user only ever gets the pair as **one image**: BEFORE on the left, AFTER on the right, labelled and split by a divider line. `compare.mjs` in this skill's folder builds it.
+
+1. Shoot "before" from the running code into **your scratch directory** (e.g. `<scratch>/before/`), not the screenshots home.
 2. Make the change.
-3. Shoot the same state again: same scenario, same clip, into a sibling `before/` / `after/` folder.
-4. Send both, and let the user decide before committing.
+3. Shoot the same state again with the same scenario and the same clips into `<scratch>/after/`, so the file names match.
+4. Compose the pairs into the topic folder:
+   ```
+   node "<skill>/compare.mjs" <scratch>/before <scratch>/after <topicDir> [--notes notes.json]
+   node "<skill>/compare.mjs" <before.png> <after.png> <topicDir>/NN-name.png [--before-note "…"] [--after-note "…"]
+   ```
+   - Folder mode pairs the PNGs with the same name and writes `<topicDir>/<name>.png` for each. Unpaired files are reported and skipped.
+   - It never overwrites an existing file. After a fix, compose under new names.
+5. Look at the composed images, send them, and let the user decide before committing.
+
+**Notes** are an optional line on each side saying what to look at (`notes.json`: `{ "02-search-bar": { "after": "Go button now primary" } }`, either side may be left out). Use them sparingly: only when the difference is small or easy to miss, never to describe what the picture already shows, and keep each to a few words. Most pairs need none.
 
 ## Framework notes (DevExpress / Blazor)
 
@@ -127,6 +138,7 @@ The runner is shared by every session, so change it carefully:
 - Add new step types; don't change what existing steps do or their defaults.
 - Keep the cleanup and the `agent-shots-<pid>-` profile naming intact.
 - After any edit, run the self-test (`node shots.mjs examples/selftest.mjs <scratch dir>/selftest` from this folder). It must exit 0, write 3 PNGs, and leave no `msedge.exe` whose command line contains `agent-shots-`.
+- `compare.mjs` renders its sheet through `shots.mjs` (an HTML page shot with a `#sheet` clip), so it has no browser handling of its own; keep it that way.
 
 Check for leaked browsers with:
 ```
