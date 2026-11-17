@@ -13,7 +13,7 @@ Parameters (all passed through):
 
 ## 1. Land
 
-Run the **`gitmerge` skill** with the parameters it takes. Its questions (the strategy when in doubt, the message with `--confirm-message`, conflicts during the sync) come up as usual. Read the outcome from the first line of its report.
+Run the **`gitmerge` skill** with the parameters it takes. Its questions (conflicts during the sync, then the strategy when in doubt, then the message with `--confirm-message`) come up as usual. Read the outcome from the first line of its report.
 
 ## 2. Clean up only if it landed
 
