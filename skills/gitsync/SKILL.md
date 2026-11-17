@@ -1,6 +1,6 @@
 ---
 name: gitsync
-description: Bring a base branch (main, master, develop or any other) into the current branch - fetch it with plain git from whatever remote the repo uses, pick the newest copy, merge it, resolve conflicts by keeping both sides' intent, regenerate generated files instead of hand-merging them, rebuild and re-test, commit the merge, never push, and report what came in. Use when the user asks to pull from main, merge main in, update, sync or catch up with the base branch, or rebase onto it, including as the first part of a bigger request ("pull from main, then ..."). Also run by other skills (e.g. conduct workers on [SYNC]).
+description: Bring a base branch (main, master, develop or any other) into the current branch - fetch it with plain git from whatever remote the repo uses, pick the newest copy, merge it, resolve conflicts by keeping both sides' intent, regenerate generated files instead of hand-merging them, rebuild and re-test, commit the merge, never push, and report what came in. Use when the user asks to pull from main, merge main in, update, sync or catch up with the base branch, or rebase onto it, including as the first part of a bigger request ("pull from main, then ..."). Also run by other skills (e.g. gitmerge, conduct workers on [SYNC]).
 ---
 
 # gitsync — bring the base branch in

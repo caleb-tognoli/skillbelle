@@ -2,12 +2,12 @@
   "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "skillbelle",
   "owner": { "name": "caleb-tognoli" },
-  "description": "Personal agent skills: on-disk UI screenshots, plan orchestration across worker sessions, session cleanup, design grilling, project backlogs and base-branch syncing.",
+  "description": "Personal agent skills: on-disk UI screenshots, plan orchestration across worker sessions, session cleanup, design grilling, project backlogs, base-branch syncing and landing branches on the base.",
   "plugins": [
     {
       "name": "skillbelle",
       "source": "./",
-      "description": "screenshots, conduct, cleanup, grilling, backlog and gitsync skills.",
+      "description": "screenshots, conduct, cleanup, grilling, backlog, gitsync, gitmerge and mergeclean skills.",
       "category": "productivity"
     }
   ]

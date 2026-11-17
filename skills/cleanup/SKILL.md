@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: Make the current agent session clean up after itself and close - first settle loose ends (deferred work and missed fixes are either discussed and done now, or put on the project's backlog for later), then stop every process it started, delete probe files, throwaway projects and test databases it created, delete its own worktree and branch, have the sub-sessions it started do the same, bring the backlog items it worked on up to date and save what it learned to the project memory, then archive the session. Use only when the user explicitly asks to run cleanup, or when the parent session that started this one asks for it. Never run it on your own initiative.
+description: Make the current agent session clean up after itself and close - first settle loose ends (deferred work and missed fixes are either discussed and done now, or put on the project's backlog for later), then stop every process it started, delete probe files, throwaway projects and test databases it created, delete its own worktree and branch, have the sub-sessions it started do the same, bring the backlog items it worked on up to date and save what it learned to the project memory, then archive the session. Use only when the user explicitly asks to run cleanup (including through mergeclean), or when the parent session that started this one asks for it. Never run it on your own initiative.
 ---
 
 # cleanup — leave no trace, then archive
@@ -36,7 +36,7 @@ Before anything is stopped, deleted or checked for landing, ask yourself: **is t
    - to the **user** normally;
    - to the **parent session** with `--from-parent`: send them with `[BLOCKED]` (for a `conduct` worker) or a plain message, and wait for its answer. The parent decides, or asks the user.
 
-   Then do what was decided. Fix it here, commit, and get it landed the same way as the rest of the work (with `--from-parent`, the parent re-merges it before you go on). Or move it to the board as in item 3. Or drop it, and record that in the report. Continue with step 1 only when every now item is settled.
+   Then do what was decided. Fix it here, commit, and get it landed the same way as the rest of the work (with `--from-parent`, the parent re-merges it before you go on; when `mergeclean` started this cleanup, run `gitmerge` again with the same strategy). Or move it to the board as in item 3. Or drop it, and record that in the report. Continue with step 1 only when every now item is settled.
 
 ## 1. Learn who you are
 
