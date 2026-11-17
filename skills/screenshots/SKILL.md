@@ -92,15 +92,15 @@ export const steps = [ /* see below */ ];
 | `{ url: '…', settle? }` | Plain navigation with no ready wait. |
 | `{ waitFor: 'css', timeout?, wait? }` | Waits until the selector exists, or fails. |
 | `{ until: 'js expr', timeout?, wait? }` | Waits until the expression is true, or fails. Use it to wait on the real outcome (modal closed, row text changed) instead of fixed sleeps. |
-| `{ click: 'css', text?, wait? }` | Real mouse click on the first *visible* match (optionally one containing `text`). |
-| `{ hover: 'css', text?, wait? }` | Moves the mouse there. |
+| `{ click: 'css', text?, exact?, wait? }` | Real mouse click on the first *visible* match (optionally one containing `text`, ignoring case). With `exact: true` the element's whole text must be `text` (ignoring case and extra whitespace), so "Avvia" doesn't also hit "Avvia attrezzaggio". |
+| `{ hover: 'css', text?, exact?, wait? }` | Moves the mouse there. |
 | `{ fill: 'css', value, wait? }` | Sets an input's value with native setter + input/change + blur, so Blazor/DX take it. The value is never logged. |
 | `{ type: 'text', wait? }` | Keyboard-types into the focused element (click it first). |
 | `{ key: 'Enter' \| 'Escape' \| 'Tab' \| 'ArrowDown' \| …, alt?, ctrl?, shift?, wait? }` | Key press. Enter sends `\r`, so it activates buttons. |
 | `{ eval: 'js body', label?, wait? }` | Runs an async function body. A returned value is printed. Use it to set `window.__start` / `window.__end` for `drag`, or to read state. |
 | `{ drag: true, steps?, midShot?, hold?, wait? }` | Drags from `window.__start` to `window.__end`, optionally shooting mid-way. `hold` keeps the button down; `{ release: true }` lets go. |
 | `{ shot: 'NN-name', clip?: 'css, css' \| {x,y,width,height}, pad? }` | Saves `<outDir>/NN-name.png`. A selector clip is the union of all visible matches plus `pad` (default 8). |
-| `{ clickBurst: 'name', target: 'css', text?, count, every, clip?, scale? }` | Clicks, then saves `count` frames `every` ms apart (`name-1..n`): a frame strip for animations. |
+| `{ clickBurst: 'name', target: 'css', text?, exact?, count, every, clip?, scale? }` | Clicks, then saves `count` frames `every` ms apart (`name-1..n`): a frame strip for animations. |
 | `{ playbackRate: 0.1 }` | Slows CSS/Web animations for frame strips. |
 | `{ colorScheme: 'dark' \| 'light', wait? }` | Emulates the OS/browser colour scheme (`prefers-color-scheme`) from then on. Put it before the `nav` that should see it. |
 | `{ wait: ms }` | Plain sleep. |
@@ -135,7 +135,7 @@ A before or an after shot on its own doesn't say which state it shows, so the us
 ## Changing the runner
 
 The runner is shared by every session, so change it carefully:
-- Add new step types; don't change what existing steps do or their defaults.
+- Add new step types or new optional fields; don't change what existing steps do or their defaults.
 - Keep the cleanup and the `agent-shots-<pid>-` profile naming intact.
 - After any edit, run the self-test (`node shots.mjs examples/selftest.mjs <scratch dir>/selftest` from this folder). It must exit 0, write 3 PNGs, and leave no `msedge.exe` whose command line contains `agent-shots-`.
 - `compare.mjs` renders its sheet through `shots.mjs` (an HTML page shot with a `#sheet` clip), so it has no browser handling of its own; keep it that way.

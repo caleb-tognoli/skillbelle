@@ -144,11 +144,14 @@ try {
     await send('Page.enable');
     if (lang) { await send('Network.enable'); await send('Network.setExtraHTTPHeaders', { headers: { 'Accept-Language': lang } }); }
 
-    // Finds the centre of the first visible element matching a selector (and, optionally, containing text).
-    const centreOf = (selector, text) => evaluate(`
+    // Finds the centre of the first visible element matching a selector (and, optionally, containing text,
+    // or with `exact` whose whole text is that text, ignoring case and runs of whitespace).
+    const centreOf = (selector, text, exact) => evaluate(`
         const els = [...document.querySelectorAll(${JSON.stringify(selector)})]
             .filter(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; })
-            .filter(el => ${text ? `el.innerText.trim().toLowerCase().includes(${JSON.stringify(text.toLowerCase())})` : 'true'});
+            .filter(el => ${!text ? 'true'
+                : exact ? `el.innerText.replace(/\\s+/g, ' ').trim().toLowerCase() === ${JSON.stringify(String(text).replace(/\s+/g, ' ').trim().toLowerCase())}`
+                : `el.innerText.trim().toLowerCase().includes(${JSON.stringify(text.toLowerCase())})`});
         if (!els.length) return null;
         els[0].scrollIntoView({ block: 'nearest' });
         const r = els[0].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 };`);
@@ -167,7 +170,7 @@ try {
             await send('Page.navigate', { url: step.url });
             await sleep(step.settle ?? 1500);
         } else if (step.click) {
-            const at = await centreOf(step.click, step.text);
+            const at = await centreOf(step.click, step.text, step.exact);
             if (!at) throw new Error(`not found: ${step.click} ${step.text ?? ''}`);
             await clickAt(at);
             await sleep(step.wait ?? 600);
@@ -215,7 +218,7 @@ try {
             await sleep(step.wait ?? 100);
         } else if (step.clickBurst) {
             // Clicks, then shoots `count` frames `every` ms apart (named <clickBurst>-1..n).
-            const at = await centreOf(step.target, step.text);
+            const at = await centreOf(step.target, step.text, step.exact);
             if (!at) throw new Error(`not found: ${step.target} ${step.text ?? ''}`);
             const clip = step.clip ? { ...step.clip, scale: step.scale ?? 1 } : undefined;
             await clickAt(at);
@@ -243,7 +246,7 @@ try {
             await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: step.key, windowsVirtualKeyCode: codes[step.key] ?? 0, modifiers });
             await sleep(step.wait ?? 400);
         } else if (step.hover) {
-            const at = await centreOf(step.hover, step.text);
+            const at = await centreOf(step.hover, step.text, step.exact);
             if (at) await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
             await sleep(step.wait ?? 300);
         } else if (step.eval) {
