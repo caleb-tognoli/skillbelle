@@ -224,7 +224,7 @@ The point of a file per item is that it **carries its full context**: someone, o
 
 Place each item (except moonshots) by the effort it would take *in this codebase*, judged from what you read:
 
-- **Quick wins** (`quick`): under an hour or so, low risk, high value for the effort. A few lines, a config tweak, a missing label or state.
+- **Quick wins** (`quick`): under an hour or so, low risk, high value for the effort. A few lines, a config tweak, a missing label or state. `qw` is always a valid abbreviation for it, in any argument or reply where a size or bucket name is accepted (`pick qw`, "make #4 a qw"); still write `quick` in the frontmatter.
 - **Easy** (`easy`): a few hours to a day, contained to one area.
 - **Medium** (`medium`): a few days; touches several parts, may need new UI plus logic plus persistence.
 - **Hard** (`hard`): a week or more; architectural change, new subsystem, tricky algorithms, migrations or external services.
@@ -365,7 +365,7 @@ Reply in one line per change (`#3 Cap history → In progress`), plus the board'
 
 ### Levels and areas
 
-Each level is a size: `quick`, `easy`, `medium`, `hard` or `moonshot` (also accept the bucket names and plurals: `quick wins`, `quickwins`, `moonshots`). With levels, pick only items of those sizes. Without levels, pick from any size except `moonshot`: moonshots are picked only when asked for by name.
+Each level is a size: `quick`, `easy`, `medium`, `hard` or `moonshot` (also accept `qw` and the bucket names and plurals: `quick wins`, `quickwins`, `moonshots`). With levels, pick only items of those sizes. Without levels, pick from any size except `moonshot`: moonshots are picked only when asked for by name.
 
 On an area board, any argument that is an area's name narrows the pick to items homed in those areas. Without areas, the whole board is in play.
 
