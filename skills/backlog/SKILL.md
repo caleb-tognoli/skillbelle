@@ -275,6 +275,7 @@ Move each item's file to the matching status folder (in the same area on an area
 
 **The same lifecycle applies during normal work in this session**, not only on explicit commands:
 - When the user asks you to implement backlog items ("do 3 and 11"), read their files first (they hold the context you need), then move them to `3-in-progress` before you start.
+- The checks an item's file names (in `## Approach` or `## Decisions`: tests, samples to bless, visual or screenshot scripts, benchmarks) are part of building it, not suggestions: run each before you call the item built. If one can't run or no longer fits, say so as a gap in your report, with the reason. Never drop one without saying so.
 - When that work is committed (or its PR merged), move them to `4-done` with the commit hash or PR link as `ref`, and note in the file anything about how it was actually built that differs from `## Approach`.
 - If the user says no to an item ("skip 4, we'll never do that"), move it to `5-rejected` with their words in the log line.
 - When the user wants to think an item through before building it, run the `grilling` skill on it, starting from its file; write the decisions into its `## Decisions` section, and move it to `2-planned`, or to `5-rejected` if the grilling concludes it isn't worth doing (with that reason in the log line).
