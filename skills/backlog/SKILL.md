@@ -5,7 +5,7 @@ description: Keep a project's backlog in the user's skillbelle folder - one mark
 
 # backlog — a project's backlog, kept on a board
 
-Keep a grounded, prioritized backlog for the current project on its **board**: a folder that remembers every item ever added, one markdown file per item, filed under its status. Items come from brainstorms (`ideas`), from the user (`add`) and from other skills (`cleanup` files deferred work here). The board lives outside the project, so it never touches the repo. Every mode except `pick` is read-only for the codebase: read code, don't change it.
+Keep a grounded, prioritized backlog for the current project on its **board**: a folder that remembers every item ever added, one markdown file per item, filed under its status. Items come from brainstorms (`ideas`), from the user (`add`) and from other skills (`cleanup` files deferred work here and brings the items its session worked on up to date). The board lives outside the project, so it never touches the repo. Every mode except `pick` is read-only for the codebase: read code, don't change it.
 
 A small project has a **flat board**: one set of status folders. A monorepo gets an **area board**: one folder per area of the code, each with its own status folders, so a brainstorm can read its area in depth and no mode has to load the whole board (section 0, **Areas**). The skill decides this itself (section 11).
 

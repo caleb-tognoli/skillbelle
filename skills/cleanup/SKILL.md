@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: Make the current agent session clean up after itself and close - first settle loose ends (deferred work and missed fixes are either discussed and done now, or put on the project's backlog for later), then stop every process it started, delete probe files, throwaway projects and test databases it created, delete its own worktree and branch, have the sub-sessions it started do the same, then archive the session. Use only when the user explicitly asks to run cleanup, or when the parent session that started this one asks for it. Never run it on your own initiative.
+description: Make the current agent session clean up after itself and close - first settle loose ends (deferred work and missed fixes are either discussed and done now, or put on the project's backlog for later), then stop every process it started, delete probe files, throwaway projects and test databases it created, delete its own worktree and branch, have the sub-sessions it started do the same, bring the backlog items it worked on up to date and save what it learned to the project memory, then archive the session. Use only when the user explicitly asks to run cleanup, or when the parent session that started this one asks for it. Never run it on your own initiative.
 ---
 
 # cleanup — leave no trace, then archive
@@ -9,7 +9,7 @@ Run this when the session's work is done. The goal: after it finishes, nothing t
 
 Options the request may carry:
 - `--force` — don't stop to ask about uncommitted changes or unpushed commits; discard them.
-- `--from-parent` — the session that started this one asked for the cleanup. Do every step **except** archiving yourself (step 7); the parent archives you once you report back.
+- `--from-parent` — the session that started this one asked for the cleanup. Do every step **except** archiving yourself (step 8); the parent archives you once you report back.
 
 ## Ground rules
 
@@ -57,7 +57,7 @@ Skip this step if you started no separate sessions. Sub-agents that ran inside y
    - If it's busy, stop it.
    - Send it: `Run the cleanup skill now with "--from-parent"<, "--force" if you got it>. Clean up everything you and your own sub-sessions created, do NOT archive yourself, and finish with a short report of what you removed and skipped.`
    - Each child recurses into its own children the same way.
-5. Carry on with steps 3–6 for yourself while they work. Don't poll them.
+5. Carry on with steps 3–7 for yourself while they work. Don't poll them.
 
 ## 3. Stop everything you started
 
@@ -79,7 +79,7 @@ Skip this step if you started no separate sessions. Sub-agents that ran inside y
 - **Throwaway projects**: anything you scaffolded only to try something out (`dotnet new`, `npm create`, sample repos you cloned, extracted archives). Delete the whole folder. If it was added to a `.sln`, `dotnet sln remove` it first.
 - **Databases** you created for testing: SQL Server / LocalDB (`DROP DATABASE` after `ALTER DATABASE … SET SINGLE_USER WITH ROLLBACK IMMEDIATE`), SQLite/LiteDB files, Postgres/MySQL test DBs, docker-hosted DBs (covered in step 3). Only drop DBs whose creation is in your history; never one that existed before or whose name you're guessing.
 - **Reverted edits**: if you modified tracked files outside your own worktree purely for probing (e.g. a debug line in the user's main checkout, a connection string), restore them with `git restore <path>` — only those exact files.
-- Kept on purpose: deliverables the user asked for, committed work, and anything listed in step 6.
+- Kept on purpose: deliverables the user asked for, committed work, and anything listed in step 7.
 - **Never delete anything in the skillbelle folder** (`$SKILLBELLE_HOME`, else `~/skillbelle/`), e.g. the screenshots the `screenshots` skill saved under `screenshots/` or the backlog boards under `backlog/`. Skills put files there for the user to keep; they are not probe files.
 
 ## 5. Delete your worktree and branch (only if yours, see step 1)
@@ -103,18 +103,49 @@ Skip this step if you started no separate sessions. Sub-agents that ran inside y
 3. `git branch -D <branch>`, then confirm it's gone (`git branch --list <branch>` prints nothing). The app keeps session branches on archive, so a branch you don't delete here stays forever.
 4. Remote branch: delete (`git push origin --delete <branch>`) only if you created it, it has no open PR, and it landed (step 5.1) or the user confirmed.
 5. The worktree directory:
-   - **Worktree your environment created for this session**: you can't delete it from inside (on Windows your own session process keeps the folder locked), and archiving doesn't reliably delete it either: the Claude desktop app parks clean archived worktrees in a reuse pool for later sessions. So leave it for now, make sure it's clean (`git status` empty), and remove it in step 7 with `remove-after-exit.ps1` in this skill's folder, which runs outside the session and deletes the folder once the session process has exited.
-   - **With `--from-parent`**: leave it clean; the parent removes it after archiving you (step 7.2).
+   - **Worktree your environment created for this session**: you can't delete it from inside (on Windows your own session process keeps the folder locked), and archiving doesn't reliably delete it either: the Claude desktop app parks clean archived worktrees in a reuse pool for later sessions. So leave it for now, make sure it's clean (`git status` empty), and remove it in step 8 with `remove-after-exit.ps1` in this skill's folder, which runs outside the session and deletes the folder once the session process has exited.
+   - **With `--from-parent`**: leave it clean; the parent removes it after archiving you (step 8.2).
    - **Worktree you made yourself** that you are not currently in: `git -C <main-checkout> worktree remove --force <path>` then `git worktree prune`. If you are in it, move out first.
 
-## 6. Report
+## 6. Update the backlog and the project memory
 
-Write a short report: loose ends from step 0 (fixed now, deferred to the board with their numbers, dropped, or "no loose ends"), removed (processes, files, projects, DBs, branch/worktree), skipped and why, and anything the user still needs to handle (remote sub-sessions, kept branches with open PRs, things you weren't sure were yours).
+This session's history is the only record of what it learned, and archiving ends it. Save what the next session would need.
+
+**Backlog**: only if the project already has a board (find it as in the `backlog` skill, section 0; don't create one here, step 0 does that only for deferred items).
+
+1. Find the items this session worked on: items the user asked to build, plan or think through by number, items you moved, and open items whose work this session did without naming them (match their `title` and `where` against what you changed).
+2. Bring each one up to date with the lifecycle in the `backlog` skill (section 9), from where its work ended up in step 5:
+   - landed (step 5.1), or its PR merged → `4-done` with `ref` (the merge commit, commit hash or PR link); note under `## Approach` anything built differently than it planned.
+   - open PR → stays in `3-in-progress`, with the PR link in a log line.
+   - started but not finished → stays in `3-in-progress`. Write into the file what's done, what's left and where the work is (the kept branch, or that it was discarded): nobody can ask this session later.
+   - discarded with nothing landed → back to `1-new`, saying so in a log line.
+   - the user decided against it → `5-rejected`, with their words in the log line.
+   - decisions made with the user about it → its `## Decisions` section.
+
+   Each change gets a `## Log` line and bumps `updated`. Leave items that are already up to date.
+3. If the parent manages these items' status (a `conduct` orchestrator moves them itself when it merges), leave the status alone and only add what you learned to their files.
+
+**Project memory**: only if your environment gives the agent a persistent memory for this project (for example Claude Code's auto memory). If it has none, skip this; don't create one, and don't edit repo files such as `CLAUDE.md` or `AGENTS.md` for it.
+
+1. Look back over the session for what a future session on this project would want to know and can't get from the code, the git history or the backlog:
+   - how the user wants to work: corrections they made, preferences, approaches they confirmed;
+   - how the project really runs: build, test and run commands, setup steps, environment quirks and workarounds that took figuring out;
+   - decisions and constraints with their reasons, ongoing goals, deadlines (as absolute dates);
+   - pointers to outside resources (dashboards, tickets, docs, environments).
+
+   Skip what the code, git or the backlog already records, what only mattered to this session, and secrets.
+2. Read the existing memory first. Update the entry that already covers a fact instead of adding a duplicate, and fix or delete entries this session proved wrong or stale.
+3. Write it the way that memory system expects (its file format, index, size limits). Re-read right before writing: sibling sessions may be cleaning up at the same time.
+4. Don't ask the user first; the report lists what you saved, changed and deleted.
+
+## 7. Report
+
+Write a short report: loose ends from step 0 (fixed now, deferred to the board with their numbers, dropped, or "no loose ends"), backlog items updated in step 6 (`#3 → Done`) and memory saved, changed or deleted (or "nothing for memory"), removed (processes, files, projects, DBs, branch/worktree), skipped and why, and anything the user still needs to handle (remote sub-sessions, kept branches with open PRs, things you weren't sure were yours).
 
 - With `--from-parent`: stop here with that report. Do not archive yourself.
-- Otherwise continue to step 7.
+- Otherwise continue to step 8.
 
-## 7. Wait for sub-sessions, then archive
+## 8. Wait for sub-sessions, then archive
 
 1. If any child from step 2 hasn't reported back yet, say in one line which ones you're waiting on and stop. Resume here when they report (these instructions still apply).
 2. When every child has reported: read each report, then archive each child (reason: "cleanup"). Once a child is archived its process is gone, so remove its worktree (its `cwd` from the session list) right away, unless it shares a worktree with a session that is still live:
