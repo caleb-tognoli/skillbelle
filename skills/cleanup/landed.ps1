@@ -16,7 +16,16 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-function git { & git.exe -C $Repo @args 2>$null }
+# Resolve the real git binary once: inside this script `git` is the wrapper below.
+$gitExe = (Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if (-not $gitExe) { Write-Output 'git not found on PATH'; exit 2 }
+function git { & $gitExe -C $Repo @args 2>$null }
+
+# Check 4 needs `git merge-tree --write-tree` (git 2.38+). Older git fails it silently,
+# which would report a touched-up squash merge as NOT LANDED, so say so up front.
+$gitVer = [regex]::Match((& $gitExe --version), '\d+\.\d+').Value
+$contentCheck = [version]$gitVer -ge [version]'2.38'
+if (-not $contentCheck) { Write-Output "[warn] git $gitVer is older than 2.38: the 'content already in target' check is skipped" }
 
 $tip = git rev-parse --verify --quiet "$Branch^{commit}"
 if (-not $tip) { Write-Output "Branch '$Branch' not found in $Repo"; exit 2 }
@@ -53,7 +62,7 @@ foreach ($t in ($Targets | ForEach-Object { $_ -split ',' } | Where-Object { $_ 
 
     # 4. Content already there: merging the branch into the target would change nothing
     #    (catches squashes that were later touched up, conflict-resolved squashes, manual copies).
-    if (-not $verdict) {
+    if (-not $verdict -and $contentCheck) {
         $mt = @(git merge-tree --write-tree --no-messages $target $tip)
         if ($LASTEXITCODE -eq 0 -and $mt[0] -eq (git rev-parse "$target^{tree}")) {
             $verdict = 'content already in target (merging the branch would be a no-op)'

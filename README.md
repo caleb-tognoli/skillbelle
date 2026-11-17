@@ -4,9 +4,9 @@ Personal [Agent Skills](https://agentskills.io/specification) that work with any
 
 | Skill | What it does | Needs |
 |---|---|---|
-| [`screenshots`](skills/screenshots/SKILL.md) | Saves on-disk screenshots of a running web app to `~/skillbelle/screenshots/` with a shared headless-Edge runner that never leaks browsers. | Windows, Microsoft Edge, Node.js 22+ |
+| [`screenshots`](skills/screenshots/SKILL.md) | Saves on-disk screenshots of a running web app to `~/skillbelle/screenshots/<project>/` with a shared headless-Edge runner that never leaks browsers. | Windows, Microsoft Edge, Node.js 22+ |
 | [`conduct`](skills/conduct/SKILL.md) | Runs an implementation plan as an orchestrator: batches → one worker session per batch (own worktree and branch) → plan review → test → user review → local merge → cleanup. | git, plus an agent that can start separate sessions and message them (otherwise you relay by hand) |
-| [`cleanup`](skills/cleanup/SKILL.md) | Makes a session settle loose ends (do now, or defer to the backlog), stop its processes, delete its probe files, test DBs, worktree and branch (after checking the work landed), update the backlog items it worked on and the project memory, then archive itself. | git, PowerShell 7 (`pwsh`) for `landed.ps1` and `remove-after-exit.ps1` (Windows) |
+| [`cleanup`](skills/cleanup/SKILL.md) | Makes a session settle loose ends (do now, or defer to the backlog), stop its processes, delete its probe files, test DBs, worktree and branch (after checking the work landed), update the backlog items it worked on and the project memory, then archive itself. | git 2.38+, PowerShell 7 (`pwsh`) for `landed.ps1` (any OS) and `remove-after-exit.ps1` (Windows only) |
 | [`grilling`](skills/grilling/SKILL.md) | Interviews you one question at a time about a plan or design, walking its decision tree, then critiques the answers together until you agree. Other skills run it whenever they need your decisions. | Nothing (uses the agent's multiple-choice question tool if it has one) |
 | [`backlog`](skills/backlog/SKILL.md) | Keeps a project backlog on a board in `~/skillbelle/backlog/<project>/`: one markdown file per item, with its full context, in a folder per status (`1-new` … `5-rejected`). Monorepos get split into areas automatically (a folder per area, each with its own status folders), so brainstorms stay deep and the board stays light. `backlog` shows it, `backlog <area>` shows one area, `backlog ideas [area|all]` brainstorms new items sorted into Quick wins → Moonshots (with no area on a monorepo it proposes the stalest areas and fans out over the ones you pick), `backlog add <text>` files one, `show`/`plan`/`start`/`done`/`reject`/`reopen`/`move` manage them. | Nothing |
 | [`gitsync`](skills/gitsync/SKILL.md) | Brings the base branch into your branch ("pull from main") with plain git and any remote: picks the newest copy, merges, resolves conflicts by keeping both sides' intent, regenerates generated files, rebuilds and re-tests, commits as you, never pushes, and reports what came in. | git |
@@ -158,7 +158,7 @@ Zip one skill folder so the folder is at the top of the archive (`conduct.zip` �
 ## Configuration
 
 - `SKILLBELLE_HOME`: the skillbelle folder, where skills save files for you. Default `~/skillbelle/` (`%USERPROFILE%\skillbelle\` on Windows). Each skill uses its own subfolder:
-  - `screenshots/`: shots from `screenshots`, one folder per topic (conduct runs get one per plan).
+  - `screenshots/`: shots from `screenshots`, one folder per project (with a `README.md` naming the repo, plus room for your own notes, and a `_done/` folder you manage), holding one folder per topic (conduct runs get one per plan).
   - `backlog/`: boards from `backlog`, one folder per project, holding a folder per status (`1-new`, `2-planned`, `3-in-progress`, `4-done`, `5-rejected`) with one `.md` file per item. A monorepo's board has a folder per area (plus `_project` for repo-wide items), each holding its own status folders; an area's folder is only created when its first item is filed there.
 - `SHOTS_TIMEOUT`, `SHOTS_READY`, `SHOTS_BROWSER`, `SHOTS_BASE`: see [screenshots](skills/screenshots/SKILL.md#run-it).
 
@@ -166,7 +166,7 @@ Project-specific details (seed credentials file, login selectors, the app's read
 
 ## Changing the skills
 
-- Frontmatter uses only fields from the [Agent Skills spec](https://agentskills.io/specification): `name`, `description`, and optionally `license`, `compatibility`, `metadata`, `allowed-tools`. Other keys (e.g. `argument-hint`) make some hosts reject the skill.
+- Frontmatter uses only fields from the [Agent Skills spec](https://agentskills.io/specification): `name`, `description`, and optionally `license`, `compatibility`, `metadata`, `allowed-tools`. Other keys (e.g. `argument-hint`) make some hosts reject the skill. Keep `description` at 1024 characters or fewer (the spec's limit); hosts may reject or truncate a longer one, cutting off the trigger phrases at its end.
 - Write instructions in host-neutral terms: no tool names, slash commands or features of one particular agent. Refer to files as "in this skill's folder".
 - No usernames, absolute paths or project names.
 - A skill that saves files for the user writes them to its own subfolder of the skillbelle folder (`$SKILLBELLE_HOME/<subfolder>/`, else `~/skillbelle/<subfolder>/`), states that path in its own SKILL.md (skills get installed one folder at a time, so they can't share a file), and gets a line under [Configuration](#configuration). Scratch files stay in the agent's scratch directory.

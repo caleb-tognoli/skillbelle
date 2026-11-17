@@ -43,6 +43,15 @@ When the frontier is empty (every branch of the design tree visited, nothing lef
 
 Raise each problem you find as a new question (same one-at-a-time loop), with your recommended fix first. Repeat the review after those are settled. Only when the review turns up nothing, ask one final question: whether you have reached a shared understanding. Write a summary of the decisions only if it is genuinely useful (e.g. the plan will be handed to another agent or session, or the user asks for one). Do not act on the plan until the user confirms.
 
+When the user ran grilling on its own (no other skill called it), the decisions otherwise live only in this conversation. After they confirm, offer once, in a single question, to keep them:
+
+- in an existing item of the project's backlog (`backlog` skill), under its `## Decisions` section, if the grilling was about one;
+- as a new backlog item, filed the way the `backlog` skill's `add` does, with the decisions in its `## Decisions` section;
+- in a markdown file where the user says;
+- or not at all.
+
+Then do what they chose, writing each decision as one line.
+
 ## When another skill runs it
 
 Other skills use this loop whenever they need decisions from the user, e.g. a `conduct` worker planning its batch, or `conduct` turning backlog items into a plan. Then:
