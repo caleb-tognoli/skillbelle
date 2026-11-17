@@ -159,7 +159,7 @@ Zip one skill folder so the folder is at the top of the archive (`conduct.zip` â
 
 - `SKILLBELLE_HOME`: the skillbelle folder, where skills save files for you. Default `~/skillbelle/` (`%USERPROFILE%\skillbelle\` on Windows). Each skill uses its own subfolder:
   - `screenshots/`: shots from `screenshots`, one folder per topic (conduct runs get one per plan).
-  - `backlog/`: boards from `backlog`, one folder per project, holding a folder per status (`1-new`, `2-planned`, `3-in-progress`, `4-done`, `5-rejected`) with one `.md` file per item. A monorepo's board has a folder per area (plus `_project` for repo-wide items), each holding its own status folders.
+  - `backlog/`: boards from `backlog`, one folder per project, holding a folder per status (`1-new`, `2-planned`, `3-in-progress`, `4-done`, `5-rejected`) with one `.md` file per item. A monorepo's board has a folder per area (plus `_project` for repo-wide items), each holding its own status folders; an area's folder is only created when its first item is filed there.
 - `SHOTS_TIMEOUT`, `SHOTS_READY`, `SHOTS_BROWSER`, `SHOTS_BASE`: see [screenshots](skills/screenshots/SKILL.md#run-it).
 
 Project-specific details (seed credentials file, login selectors, the app's ready selector, ports) belong in each project's own docs or agent notes, not in these skills.
