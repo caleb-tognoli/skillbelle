@@ -28,13 +28,27 @@ If an argument is neither a level nor an area, say so, list the valid levels (an
    - **inline**, in this session: one item, or a few very easy or closely related ones that one session builds best in sequence;
    - **with `conduct`**: several items that parallelize, or a pick too big for one session. If `conduct` isn't installed, go inline and build them one after another.
 
-Show the pick in a few lines: each item (`#num`, title, size, area on an area board, one-line summary), why these together (when there are several), and the route. The user may swap items or change the route at any point; whether each item stays in is settled in the triage below.
+### Brief the pick
+
+Before any question, brief the user on what you picked, so they know what each item is about without opening its file. One block per item:
+
+- a bold heading line: `#num Title` · size (· area on an area board);
+- then 2–4 plain sentences: what exists today, the problem and who hits it, the likely change, and what it touches. Take it from the item's file (`## Context`, `## Approach`, any earlier `## Decisions`), refreshed by what you just checked in the code.
+
+Write for someone who hasn't read the file: no frontmatter field names, no internal names or ids without saying what they are, file paths only where they help locate the change. No tables and no one-row-per-item lists; a blank line between items. For example:
+
+```
+**#12 Undo for tile deletes** · easy
+Deleting a tile in the editor is permanent today, so a misclick loses work with no way back. The editor already keeps a history stack for moves (`editor/history.ts`); the plan is to record deletes there too. Touches the delete handler and the history stack.
+```
+
+After the items, one line on why they go together (only when there are several) and one line on the route. The user may swap items or change the route at any point; whether each item stays in is settled in the triage below.
 
 ### Plan
 
 Run the **`grilling` skill** on the pick, starting from the items' files (their context, approach and any earlier decisions).
 
-**Open with triage, one item at a time.** For each picked item, first give the user its context in a few lines: what exists today, the problem it solves, the likely approach and what it touches (from its file, refreshed by what you just checked in the code). Then decide together:
+**Open with triage, one item at a time.** The briefing already gave each item's context, so don't repeat it; ask straight away, naming the item and its gist in a few words so the question stands on its own. Decide together:
 - **keep**, and its scope: what's in, what's out, what "done" looks like;
 - **defer**: it stays on the board where it is, with a log line `<date> · deferred · picked, not now: <reason>`;
 - **reject**: it moves to `5-rejected` with the user's reason in its log line (section 9).
