@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: Make the current agent session clean up after itself and close - first settle loose ends (deferred work and missed fixes are either discussed and done now, or put on the project's backlog for later), then stop every process it started, delete probe files, throwaway projects and test databases it created, delete its own worktree and branch, have the sub-sessions it started do the same, bring the backlog items it worked on up to date and save what it learned to the project memory, then archive the session. Use only when the user explicitly asks to run cleanup (including through mergeclean), or when the parent session that started this one asks for it. Never run it on your own initiative.
+description: Make the current agent session clean up after itself and close - first settle loose ends (deferred work and missed fixes are either discussed and done now, or put on the project's backlog for later), then stop every process it started, delete probe files, throwaway projects and test databases it created, move its screenshots folder into the project's _done folder, delete its own worktree and branch, have the sub-sessions it started do the same, bring the backlog items it worked on up to date and save what it learned to the project memory, then archive the session. Use only when the user explicitly asks to run cleanup (including through mergeclean), or when the parent session that started this one asks for it. Never run it on your own initiative.
 ---
 
 # cleanup — leave no trace, then archive
@@ -81,6 +81,11 @@ Skip this step if you started no separate sessions. Sub-agents that ran inside y
 - **Reverted edits**: if you modified tracked files outside your own worktree purely for probing (e.g. a debug line in the user's main checkout, a connection string), restore them with `git restore <path>` — only those exact files.
 - Kept on purpose: deliverables the user asked for, committed work, and anything listed in step 7.
 - **Never delete anything in the skillbelle folder** (`$SKILLBELLE_HOME`, else `~/skillbelle/`), e.g. the screenshots the `screenshots` skill saved under `screenshots/` or the backlog boards under `backlog/`. Skills put files there for the user to keep; they are not probe files.
+- **File your screenshots folder under `_done/`**, if this session has one: the topic folder it created in the project's folder in the screenshots home (`screenshots/<project>/<topic>/`, see the `screenshots` skill), or, for a `conduct` orchestrator, its run folder.
+  - Move it whole into that project folder's `_done/` (create `_done/` if it's missing), keeping its name; if `_done/` already has a folder of that name, add `-2`, `-3`, ….
+  - Only a folder whose creation is in your history. A topic folder you only added shots to was created by another session: leave it. Never move the project folder, its `README.md`, or anything already in `_done/`.
+  - With `--from-parent`, skip this when your folder sits inside the parent's folder (a `conduct` worker's subfolder of the run folder): the parent moves the whole run folder with it.
+  - Moving is all: never delete, rename or rewrite shots. Give the new full path in the report.
 
 ## 5. Delete your worktree and branch (only if yours, see step 1)
 
@@ -140,7 +145,7 @@ This session's history is the only record of what it learned, and archiving ends
 
 ## 7. Report
 
-Write a short report: loose ends from step 0 (fixed now, deferred to the board with their numbers, dropped, or "no loose ends"), backlog items updated in step 6 (`#3 → Done`) and memory saved, changed or deleted (or "nothing for memory"), removed (processes, files, projects, DBs, branch/worktree), skipped and why, and anything the user still needs to handle (remote sub-sessions, kept branches with open PRs, things you weren't sure were yours).
+Write a short report: loose ends from step 0 (fixed now, deferred to the board with their numbers, dropped, or "no loose ends"), backlog items updated in step 6 (`#3 → Done`) and memory saved, changed or deleted (or "nothing for memory"), removed (processes, files, projects, DBs, branch/worktree), the screenshots folder filed under `_done/` (its new path), skipped and why, and anything the user still needs to handle (remote sub-sessions, kept branches with open PRs, things you weren't sure were yours).
 
 - With `--from-parent`: stop here with that report. Do not archive yourself.
 - Otherwise continue to step 8.

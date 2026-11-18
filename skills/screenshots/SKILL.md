@@ -22,9 +22,9 @@ The user may say what to shoot and under which topic. If they don't, pick a desc
   - one folder per topic or feature, with a descriptive slug (e.g. `orders-grid-fixes`)
   - subfolders per point or batch as suits the work (per feature, viewport size), but never separate `before/` and `after/` folders: a before/after pair is one side-by-side image (see **Before/after shots of UI changes**)
 - Name files `NN-what-it-shows.png` in step order (`01-empty-grid`, `02-after-sort`).
-- Each project folder has a `_done/` folder for finished topics. The user decides what goes there and what gets deleted: don't move, write or delete anything there yourself, and don't write into another session's folder.
+- Each project folder has a `_done/` folder for finished topics. When a session runs the `cleanup` skill, it moves the topic folder it created there; otherwise the user decides what goes there and what gets deleted. Don't move, write or delete anything there yourself, and don't write into another session's folder.
 - Under the `conduct` skill, the folder layout comes from the conduct protocol: the orchestrator's run folder in the project folder, then one subfolder per worker.
-- Shots in the screenshots home are the user's, not probe files: the `cleanup` skill leaves them alone, and so should you.
+- Shots in the screenshots home are the user's, not probe files: the `cleanup` skill never deletes them (it only files the session's own topic folder under `_done/`), and neither should you.
 - After fixes, add new shots. Don't overwrite ones the user may already have seen.
 - No secrets or real personal data in shots.
 - In the final message, give the folder's full absolute path, plus the 3–5 shots to look at first.

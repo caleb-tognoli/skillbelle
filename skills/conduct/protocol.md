@@ -39,7 +39,7 @@ Every plan declares one of two modes:
   - The orchestrator creates one run folder for the plan in the project folder, with a descriptive slug.
   - Each worker creates its own descriptively named subfolder in it (e.g. `grid-paging-sorting`) and lays it out however suits the batch: per feature, viewport sizes. Before/after pairs are composed into single side-by-side images as the `screenshots` skill describes, never split into `before/` and `after/` folders.
   - The orchestrator's extra shots go in its own subfolder.
-  - Nobody writes in `_done/` or in another session's folder.
+  - Nobody writes in `_done/` or in another session's folder. At the end, the orchestrator's `cleanup` moves the whole run folder into `_done/`; workers leave their subfolders where they are.
 - **Names** say what each shot shows.
 - **Coverage.**
   - The worker's set is the record of the batch: at least one shot per acceptance criterion a user can see. Its `[READY]` maps each criterion to its shot path(s), so a criterion without a shot counts as unchecked.

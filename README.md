@@ -6,7 +6,7 @@ Personal [Agent Skills](https://agentskills.io/specification) that work with any
 |---|---|---|
 | [`screenshots`](skills/screenshots/SKILL.md) | Saves on-disk screenshots of a running web app to `~/skillbelle/screenshots/<project>/` with a shared headless-Edge runner that never leaks browsers, and composes before/after pairs into one labelled side-by-side image. | Windows, Microsoft Edge, Node.js 22+ |
 | [`conduct`](skills/conduct/SKILL.md) | Runs an implementation plan as an orchestrator: batches → one worker session per batch (own worktree and branch) → plan review → test → user review → local merge → cleanup. | git, plus an agent that can start separate sessions and message them (otherwise you relay by hand) |
-| [`cleanup`](skills/cleanup/SKILL.md) | Makes a session settle loose ends (do now, or defer to the backlog), stop its processes, delete its probe files, test DBs, worktree and branch (after checking the work landed), update the backlog items it worked on and the project memory, then archive itself. | git 2.38+, PowerShell 7 (`pwsh`) for `landed.ps1` (any OS) and `remove-after-exit.ps1` (Windows only) |
+| [`cleanup`](skills/cleanup/SKILL.md) | Makes a session settle loose ends (do now, or defer to the backlog), stop its processes, delete its probe files, test DBs, worktree and branch (after checking the work landed), move its screenshots folder into `_done/`, update the backlog items it worked on and the project memory, then archive itself. | git 2.38+, PowerShell 7 (`pwsh`) for `landed.ps1` (any OS) and `remove-after-exit.ps1` (Windows only) |
 | [`grilling`](skills/grilling/SKILL.md) | Interviews you one question at a time about a plan or design, walking its decision tree, then critiques the answers together until you agree. Other skills run it whenever they need your decisions. | Nothing (uses the agent's multiple-choice question tool if it has one) |
 | [`backlog`](skills/backlog/SKILL.md) | Keeps a project backlog on a board in `~/skillbelle/backlog/<project>/`: one markdown file per item, with its full context, in a folder per status (`1-new` … `5-rejected`). Monorepos get split into areas automatically (a folder per area, each with its own status folders), so brainstorms stay deep and the board stays light. `backlog` shows it, `backlog <area>` shows one area, `backlog ideas [area|all]` brainstorms new items sorted into Quick wins → Moonshots (with no area on a monorepo it proposes the stalest areas and fans out over the ones you pick), `backlog add <text>` files one, `show`/`plan`/`start`/`done`/`reject`/`reopen`/`move` manage them. | Nothing |
 | [`gitsync`](skills/gitsync/SKILL.md) | Brings the base branch into your branch ("pull from main") with plain git and any remote: picks the newest copy, merges, resolves conflicts by keeping both sides' intent, regenerates generated files, rebuilds and re-tests, commits as you, never pushes, and reports what came in. | git |
@@ -21,7 +21,7 @@ The skills work together, so install them as a set:
 - `gitmerge` is `gitsync` plus landing the branch on the base; `mergeclean` is `gitmerge` plus `cleanup`, run only when the landing worked.
 - `grilling`, `backlog`, `gitsync` and `gitmerge` also work on their own.
 
-Files the skills keep for you live in one place, the **skillbelle folder** (`~/skillbelle/`, see [Configuration](#configuration)); `cleanup` never deletes anything there.
+Files the skills keep for you live in one place, the **skillbelle folder** (`~/skillbelle/`, see [Configuration](#configuration)); `cleanup` never deletes anything there (it only moves its session's screenshots folder into `_done/`).
 
 ## Install
 
@@ -161,7 +161,7 @@ Zip one skill folder so the folder is at the top of the archive (`conduct.zip` �
 ## Configuration
 
 - `SKILLBELLE_HOME`: the skillbelle folder, where skills save files for you. Default `~/skillbelle/` (`%USERPROFILE%\skillbelle\` on Windows). Each skill uses its own subfolder:
-  - `screenshots/`: shots from `screenshots`, one folder per project (with a `README.md` naming the repo, plus room for your own notes, and a `_done/` folder you manage), holding one folder per topic (conduct runs get one per plan).
+  - `screenshots/`: shots from `screenshots`, one folder per project (with a `README.md` naming the repo, plus room for your own notes, and a `_done/` folder where `cleanup` files each session's topic folder and you file the rest), holding one folder per topic (conduct runs get one per plan).
   - `backlog/`: boards from `backlog`, one folder per project, holding a folder per status (`1-new`, `2-planned`, `3-in-progress`, `4-done`, `5-rejected`) with one `.md` file per item. A monorepo's board has a folder per area (plus `_project` for repo-wide items), each holding its own status folders; an area's folder is only created when its first item is filed there.
 - `SHOTS_TIMEOUT`, `SHOTS_READY`, `SHOTS_BROWSER`, `SHOTS_BASE`: see [screenshots](skills/screenshots/SKILL.md#run-it).
 
