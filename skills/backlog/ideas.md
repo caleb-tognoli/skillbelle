@@ -1,6 +1,6 @@
 # backlog: brainstorm (`ideas`)
 
-Read this for `ideas [<area>]` and `ideas all`. Sections 0–2, 8, 9 and 11 are in `SKILL.md`; section 10 is in `pick.md`.
+Read this for `ideas [<area>]` and `ideas all`. Sections 0–2, 8, 9 and 11 are in `SKILL.md`; section 10 is in `pick.md`; file formats are in `format.md`.
 
 ## 3. Brainstorm: understand what exists
 
@@ -19,7 +19,7 @@ Good ideas come from knowing the product, so spend real effort here before writi
 - **Whole project** (flat boards): read the README, the agent instruction files (AGENTS.md, CLAUDE.md and similar), the manifest (package.json, project.godot, Cargo.toml, pyproject, …), the top-level layout, entry points and the main screens/routes/scenes. Figure out who the app is for and what its core loop or flows are.
 - **An area or feature:** locate the relevant files (for an area, its paths; otherwise search for names, routes, components, scenes, UI strings matching the user's description) and read them properly, plus whatever they touch directly. On an area board also skim the repo's README and agent instruction files so you know where the area sits. If you genuinely can't tell what the user means, say what you found and ask before brainstorming.
 - In both cases skim for signals of intent: TODO/FIXME comments, half-finished code, feature flags, recent `git log` messages, open issues or notes files. These often point at what the author already wants.
-- **Read the board too.** `4-done` items are now features. `3-in-progress` items are being built. `5-rejected` items, and the reasons in their logs, tell you what the user doesn't want: don't re-propose them, and steer away from ideas that clash with those reasons. Also check whether any `1-new`/`2-planned` item has since been built (the code shows it). If so, note it for the summary in section 7, but don't move it yourself. On an area board this means the full files of the brainstormed area's items, plus the titles of every other item and the reasons of rejected ones (from frontmatter and the last log line), so you don't duplicate items that live in a neighboring area or `_project`.
+- **Read the board too.** `4-done` items are now features. `3-in-progress` items are being built. `5-rejected` items, and the reasons in their logs, tell you what the user doesn't want: don't re-propose them, and steer away from ideas that clash with those reasons. Also check whether any `1-new`/`2-planned` item has since been built (the code shows it). If so, note it for the summary in section 7, but don't move it yourself. Get it from `board.mjs` (`SKILL.md`), not by opening every file: `list --status all` for the titles of every item, and `list --status rejected --detail` for the rejection reasons (their last log line). Open full files only where the one-line summary isn't enough to tell whether an idea is a duplicate. On an area board, add `list --status all --area <area> --detail` for the brainstormed area's items, and open their files when an idea comes close to one, so you don't duplicate items that live in a neighboring area or `_project`.
 
 For a large project, handing the broad read to a helper agent is fine if your environment has them; you still need enough first-hand understanding to judge difficulty and to write each item's context.
 
@@ -44,14 +44,16 @@ Size each idea (section 0, **Sizes**). Aim for roughly 3–6 new ideas per bucke
 
 ## 6. Brainstorm: save to the board
 
-- **No board yet:** create it (section 0).
-- Number the new items continuing from the board's highest `num`, in bucket order.
-- Write one file per item into `1-new/` (on an area board, in the item's home area, section 0 **Areas**, with `also` filled in, creating the area's folder and `README.md` if it has none yet), in the format from section 0, with `scope` set to the area or feature (`""` for the whole project) and a first log line `<date> · new · proposed by a brainstorm (scope: <area or "whole project">)`.
+Read `format.md` first.
+
+- **No board yet:** create it (`format.md`, **Create the board**).
+- Number the new items continuing from `board.mjs next`, in bucket order.
+- Write one file per item into `1-new/` (on an area board, in the item's home area, section 0 **Areas**, with `also` filled in, creating the area's folder and `README.md` if it has none yet), in the item format from `format.md`, with `scope` set to the area or feature (`""` for the whole project) and a first log line `<date> · new · proposed by a brainstorm (scope: <area or "whole project">)`.
 - Update the project README's `last_run` and `last_scope`, and its summary on whole-project runs (keep the previous summary otherwise). On an area board, also update each brainstormed area's README: `last_run`, `last_scope` and its summary. A brainstormed area that got no items and has no folder stays folderless: don't create one just to record the run.
 
 ### Fan-out
 
-When a brainstorm covers two or more whole areas, run one helper agent per area in parallel if your environment has them. Give each one: the repo path, its area's name and paths, the area README (if the area has a folder yet), the full files of its area's items, the titles and size of every other item on the board with the reasons of rejected ones, and sections 3–5 of this file plus `SKILL.md` section 0 **Sizes** as its instructions. It reads its area, brainstorms and **returns its ideas only**, each with title, tag, size, one-or-two-sentence summary, context, approach, `where` and `also`; it writes nothing to the board.
+When a brainstorm covers two or more whole areas, run one helper agent per area in parallel if your environment has them. Give each one: the repo path, its area's name and paths, the area README (if the area has a folder yet), the full files of its area's items, the titles and size of every other item on the board with the reasons of rejected ones (paste the `board.mjs list` output, don't make it re-read the board), and sections 3–5 of this file plus `SKILL.md` section 0 **Sizes** as its instructions. It reads its area, brainstorms and **returns its ideas only**, each with title, tag, size, one-or-two-sentence summary, context, approach, `where` and `also`; it writes nothing to the board.
 
 You then de-duplicate across the returned lists (two areas often propose the same cross-cutting idea: keep one, homed by section 0 **Areas**), check each survivor against the board once more, assign numbers and write the files yourself, so parallel agents never race for numbers. Without helper agents, brainstorm the chosen areas one after another in this session, and say that later areas got less depth.
 
