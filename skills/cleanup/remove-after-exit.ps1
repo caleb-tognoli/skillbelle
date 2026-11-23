@@ -67,7 +67,11 @@ if (-not $WaitPid -and -not $Now) {
            "-Worktree $(& $q $Worktree) -Repo $(& $q $Repo) -WaitPid $session -TimeoutMinutes $TimeoutMinutes -Log $(& $q $Log)"
     if ($Branch) { $cmd += " -Branch $(& $q $Branch)" }
     if ($Force)  { $cmd += ' -Force' }
-    $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd; CurrentDirectory = $Repo }
+    # Start its console hidden (SW_HIDE); -WindowStyle Hidden alone hides it only after it
+    # has flashed on screen. The git.exe calls inside the helper share that hidden console.
+    $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
+    $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+        CommandLine = $cmd; CurrentDirectory = $Repo; ProcessStartupInformation = $startup }
     if ($r.ReturnValue -ne 0) { Write-Output "Could not start the helper (Win32_Process.Create returned $($r.ReturnValue))."; exit 1 }
     Write-Output "Scheduled: helper pid $($r.ProcessId) removes $Worktree$(if ($Branch) { " and branch $Branch" }) after session process $session exits. Log: $Log"
     exit 0
