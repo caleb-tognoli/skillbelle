@@ -1,6 +1,6 @@
 ---
 name: gitmerge
-description: Land the current branch on its base branch (main, master, develop or any other) locally - first bring the base in with the gitsync skill, then squash, rebase or merge the branch onto the local base, choosing the strategy after the sync from the project's conventions, the base's history, the branch's commits and how the sync went, or asking when in doubt (--squash, --rebase or --merge force one). Writes any commit message itself (--confirm-message shows the draft first), verifies the base ends up with exactly the branch's tested tree, never pushes, never runs cleanup, and reports what landed. Use when the user asks to merge their branch into main, land it on main, squash it onto main, or sync and merge. Also run by other skills (e.g. mergeclean).
+description: Land the current branch on its base branch (main, master, develop or any other) locally - first bring the base in with the gitsync skill, then squash, rebase or merge the branch onto the local base, choosing the strategy after the sync from the project's conventions, the base's history, the branch's commits and how the sync went, or asking when in doubt (--squash, --rebase or --merge force one). Writes any commit message itself (--confirm-message shows the draft first), verifies the base ends up with exactly the branch's tested tree, never pushes, never runs cleanup, and reports what landed. When the session is on the base branch itself, it just commits the session's work there. Use when the user asks to merge their branch into main, land it on main, squash it onto main, or sync and merge. Also run by other skills (e.g. mergeclean).
 ---
 
 # gitmerge — land the branch on the base
@@ -28,7 +28,7 @@ Parameters the request may carry:
 ## 1. Orient
 
 1. `git status --porcelain`, `git branch --show-current`, `git worktree list --porcelain`. A detached HEAD or a merge/rebase already in progress: stop and ask.
-2. Already on the base branch: there's nothing to land. Report that and stop.
+2. Already on the base branch: the session worked on the base directly, so there's no branch to land and landing means committing. Commit this session's finished, uncommitted work on the base (only files the session changed; changes of unclear origin as in 1.3), in the base's message style. Skip steps 2 to 8: nothing to sync or merge, and the base isn't fetched or moved otherwise. Report **committed on `<base>` `<sha>`**, or **already on `<base>`** when there was nothing of the session's to commit, and stop.
 3. Uncommitted changes that are this session's finished work: commit them onto the branch first, so they land with the rest. Changes whose origin is unclear: ask whether they belong in the landing; don't stash them away silently.
 
 ## 2. Sync
@@ -125,6 +125,7 @@ Then `git update-ref -m "gitmerge: <strategy> <branch>" refs/heads/<base> <new> 
 The first line is the outcome, so a calling skill can act on it:
 - `landed <strategy> <sha> onto <base>`
 - `already landed`
+- `committed on <base> <sha>` or `already on <base>` (the session was on the base itself, step 1.2)
 - `not landed: <why>`
 
 Then, briefly:
