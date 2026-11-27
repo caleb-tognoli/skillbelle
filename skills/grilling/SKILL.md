@@ -56,6 +56,7 @@ Then do what they chose, writing each decision as one line.
 
 Other skills use this loop whenever they need decisions from the user, e.g. a `conduct` worker planning its batch, or `conduct` turning backlog items into a plan. Then:
 
+- **The caller's opening output comes first.** If the caller has the user shown something before the first question (e.g. `backlog pick` briefs each picked item), write it in full as message text before your first question. Never skip it, shorten it or fold it into the question. "Go straight to the next question with no text" applies only *between* questions.
 - **The caller sets the scope.** Only grill on the decisions it hands you; record anything outside it as an open question for the caller instead of asking about it.
 - **Settled is settled.** Decisions the caller already recorded (a brief, a committed plan, an earlier review) are prerequisites, not questions. Reopen one only when a fact you found contradicts it, and say which fact.
 - **The summary is required.** End with the decisions, one line each, in the shape the caller asked for, since another step or session consumes them.

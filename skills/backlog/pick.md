@@ -44,7 +44,12 @@ Sum it up for yourself as a short list of work in flight: what each piece is abo
 
 ### Brief the pick
 
-Before any question, brief the user on what you picked, so they know what each item is about without opening its file. One block per item:
+Before any question, brief the user on what you picked, so they know what each item is about without opening its file. The brief is a gate:
+
+- **Write it as message text, before you load the `grilling` skill.** Finish the code checks the brief needs first, then write it. Don't load grilling, and don't ask anything, until the brief is written. A status line such as "Picked #12; checking the code before briefing" is not the brief.
+- **It's content the user asked for, not narration.** A concise or brief output style doesn't shorten it or replace it with a one-line summary. Squeezing an item's context into the triage question doesn't count either.
+
+One block per item:
 
 - a bold heading line: `#num Title` · size (· area on an area board);
 - then 2–4 plain sentences: what exists today, the problem and who hits it, the likely change, and what it touches. Take it from the item's file (`## Context`, `## Approach`, any earlier `## Decisions`), refreshed by what you just checked in the code.
@@ -62,9 +67,9 @@ After the items, one line on why they go together (only when there are several) 
 
 ### Plan
 
-Run the **`grilling` skill** on the pick, starting from the items' files (their context, approach and any earlier decisions).
+Only once the brief is written: run the **`grilling` skill** on the pick, starting from the items' files (their context, approach and any earlier decisions). The brief is the caller's opening output that grilling lets come first (its section **When another skill runs it**).
 
-**Open with triage, one item at a time.** The briefing already gave each item's context, so don't repeat it; ask straight away, naming the item and its gist in a few words so the question stands on its own. Decide together:
+**Open with triage, one item at a time.** First check that the brief from **Brief the pick** is in your message text, one block per item. If it isn't, write it now, before the first question. Once it's written, don't repeat it in the questions: name the item and its gist in a few words so each question stands on its own. Decide together:
 - **keep**, and its scope: what's in, what's out, what "done" looks like;
 - **defer**: it stays on the board where it is, with a log line `<date> · deferred · picked, not now: <reason>`;
 - **reject**: it moves to `5-rejected` with the user's reason in its log line (section 9).
