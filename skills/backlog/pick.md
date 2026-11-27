@@ -71,6 +71,8 @@ Run the **`grilling` skill** on the pick, starting from the items' files (their 
 
 After triage, recheck the pick: if items were dropped, confirm the route still fits (a single item left goes inline). If nothing is left, say so and offer to pick again; the next pick skips the items deferred in this one.
 
+**Rename the session** once triage has settled what's kept, when the environment has a tool that renames the current session: sessions often start with a bare `backlog pick`, so their automatic title says nothing about the work. Give it a short title, a few words, that says what the kept items are about, as one would name the change: "Undo for tile deletes", "Editor undo and autosave fixes". No item numbers, no "backlog" or "pick", no project name. Several items get one phrase covering them, not a list of titles. Rename only once; do it again only if the kept items change later. If the user set the current title themselves and declines the new one, leave it.
+
 Then grill the kept items through, and:
 - Write each item's decisions, scope first, into its `## Decisions` section and move it to `2-planned` (section 9).
 - **Inline:** grill down to an implementation plan: numbered steps, each with acceptance criteria and what's out of scope.
