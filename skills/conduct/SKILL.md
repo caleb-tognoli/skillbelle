@@ -161,7 +161,7 @@ When a batch is ready in your view, it's ready for the user's review, not for me
      ```
      Pass `-Branch` only if the branch still exists and `landed.ps1` (also in the cleanup skill's folder) says it landed in `<integration>`. Don't rely on `git branch -d`: it also refuses while the branch is still checked out in the worker's worktree, or when your HEAD isn't `<integration>`, and the branch gets left behind. The script deletes it after the worktree is gone. Skip the whole step if the worktree is shared with a session that is still live. Read the log (`%TEMP%\skillbelle-cleanup\<folder>.log`) for the outcome.
    - Confirm nothing is still listening on its ports.
-   - If the report lists published artifacts it wasn't sure about (cleanup's step 4), ask the user about them in one question and delete only the ones they name; keep the rest and list their links in your final report.
+   - Ask the user about any artifacts it was unsure of (cleanup's step 4).
    - Update the ledger.
 
 ## Finish

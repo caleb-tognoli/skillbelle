@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: Make the current agent session clean up after itself and close - first settle loose ends (deferred work and missed fixes are either discussed and done now, or put on the project's backlog for later), then stop every process it started, delete probe files, throwaway projects and test databases it created, delete the temporary artifacts it published (asking the user when in doubt), move its screenshots folder into the project's _done folder, delete its own worktree and branch, have the sub-sessions it started do the same, bring the backlog items it worked on up to date and save what it learned to the project memory, then archive the session. Use only when the user explicitly asks to run cleanup (including through mergeclean), or when the parent session that started this one asks for it. Never run it on your own initiative.
+description: Make the current agent session clean up after itself and close - first settle loose ends (deferred work and missed fixes are either discussed and done now, or put on the project's backlog for later), then stop every process it started, delete probe files, throwaway projects and test databases it created, delete temporary artifacts it published, move its screenshots folder into the project's _done folder, delete its own worktree and branch, have the sub-sessions it started do the same, bring the backlog items it worked on up to date and save what it learned to the project memory, then archive the session. Use only when the user explicitly asks to run cleanup (including through mergeclean), or when the parent session that started this one asks for it. Never run it on your own initiative.
 ---
 
 # cleanup — leave no trace, then archive
@@ -16,7 +16,6 @@ Options the request may carry:
 - **Only remove what THIS session created.** Your evidence is this session's history (commands you ran, files you wrote, processes you launched, databases you created) and whatever session metadata your environment exposes. If you can't tell whether something is yours, leave it and list it in the report.
 - Never touch the user's own terminals, the default/base branch, files that existed before the session, or shared/production databases.
 - Things that cannot be recovered and weren't clearly throwaway (uncommitted edits, commits that have not landed anywhere — see step 5.1; a squash-merged branch HAS landed — remote branches) need one confirmation from the user, all batched into a single question, unless `--force` was passed.
-- Published artifacts (step 4) are the exception to `--force`: deleting one breaks its link for everyone and can't be undone, so one you're unsure about is always asked, never assumed.
 - Keep a running list of what you removed, what you skipped and why; it becomes the final report.
 
 ## 0. Loose ends first
@@ -80,16 +79,7 @@ Skip this step if you started no separate sessions. Sub-agents that ran inside y
 - **Throwaway projects**: anything you scaffolded only to try something out (`dotnet new`, `npm create`, sample repos you cloned, extracted archives). Delete the whole folder. If it was added to a `.sln`, `dotnet sln remove` it first.
 - **Databases** you created for testing: SQL Server / LocalDB (`DROP DATABASE` after `ALTER DATABASE … SET SINGLE_USER WITH ROLLBACK IMMEDIATE`), SQLite/LiteDB files, Postgres/MySQL test DBs, docker-hosted DBs (covered in step 3). Only drop DBs whose creation is in your history; never one that existed before or whose name you're guessing.
 - **Reverted edits**: if you modified tracked files outside your own worktree purely for probing (e.g. a debug line in the user's main checkout, a connection string), restore them with `git restore <path>` — only those exact files.
-- **Published artifacts**: only if your environment can publish hosted pages or documents for the user (for example Artifacts in Claude Code, or docs created through a docs connector). Artifacts serve permanent work as well as throwaway work, so sort them with care:
-  1. List the ones this session **created**, from the publish calls in your history (the environment's artifact listing helps with titles and links). One you only read, updated or republished was created elsewhere: leave it.
-  2. Sort each one:
-     - **Temporary**: made only to serve this session's work and of no use once it ends — a preview or probe of something you were testing, a page that showed the user an intermediate result or options while deciding, a draft replaced by a later artifact, one published only to try the artifact feature itself.
-     - **Keep**: the user asked for it as a deliverable or said to keep it; it's meant for other people (a report, deck or doc to share, a page linked from a PR or a message); people come back to it (a dashboard, tracker, sign-up sheet, a page holding data or comments); it's pinned, shared, or edited by someone else.
-     - **In doubt**: everything else, including any whose purpose you can't tell from the history.
-  3. Delete the temporary ones with the environment's own delete action (it may ask the user to confirm each one; that's expected). Never delete a keep one.
-  4. Ask the user about the in-doubt ones in one question — title, link and why you're unsure for each — combined with any other confirmation this cleanup needs. Delete only those the user names; with no clear answer, keep them. `--force` doesn't change this.
-  5. With `--from-parent`: delete the temporary ones, but don't ask the user yourself; list the in-doubt ones (title, link, why) in your report, and the parent asks for you (step 8.3).
-  6. Report what you deleted by title, and the link of each one you kept.
+- **Published artifacts** (e.g. Claude Code's Artifacts), only ones this session created: delete those that were clearly throwaway (a preview, probe or superseded draft). Artifacts are also used for permanent work, so if in any doubt, ask the user (title and link, batched with any other question); with `--from-parent`, list them in your report and the parent asks (step 8.3). `--force` doesn't skip that question.
 - Kept on purpose: deliverables the user asked for, committed work, and anything listed in step 7.
 - **Never delete anything in the skillbelle folder** (`$SKILLBELLE_HOME`, else `~/skillbelle/`), e.g. the screenshots the `screenshots` skill saved under `screenshots/` or the backlog boards under `backlog/`. Skills put files there for the user to keep; they are not probe files.
 - **File your screenshots folder under `_done/`**, if this session has one: the topic folder it created in the project's folder in the screenshots home (`screenshots/<project>/<topic>/`, see the `screenshots` skill), or, for a `conduct` orchestrator, its run folder.
@@ -156,7 +146,7 @@ This session's history is the only record of what it learned, and archiving ends
 
 ## 7. Report
 
-Write a short report: loose ends from step 0 (fixed now, deferred to the board with their numbers, dropped, or "no loose ends"), backlog items updated in step 6 (`#3 → Done`) and memory saved, changed or deleted (or "nothing for memory"), removed (processes, files, projects, DBs, artifacts, branch/worktree), artifacts kept (with links), the screenshots folder filed under `_done/` (its new path), skipped and why, and anything the user still needs to handle (remote sub-sessions, kept branches with open PRs, things you weren't sure were yours).
+Write a short report: loose ends from step 0 (fixed now, deferred to the board with their numbers, dropped, or "no loose ends"), backlog items updated in step 6 (`#3 → Done`) and memory saved, changed or deleted (or "nothing for memory"), removed (processes, files, projects, DBs, artifacts, branch/worktree), the screenshots folder filed under `_done/` (its new path), skipped and why, and anything the user still needs to handle (remote sub-sessions, kept branches with open PRs, things you weren't sure were yours).
 
 - With `--from-parent`: stop here with that report. Do not archive yourself.
 - Otherwise continue to step 8.
@@ -169,7 +159,7 @@ Write a short report: loose ends from step 0 (fixed now, deferred to the board w
    pwsh -NoProfile -File "<this skill's folder>/remove-after-exit.ps1" -Worktree <child-worktree> -Now [-Branch <child-branch>] [-Force]
    ```
    Pass `-Branch` if the child's branch still exists and passes the same safety checks as step 5 (run `landed.ps1` with your own branch among the targets, since children usually land in your branch). Pass `-Force` only if the user confirmed discarding the child's uncommitted changes or `--force` was passed; without it a dirty worktree is skipped. The script prints nothing on success; its log is `%TEMP%\skillbelle-cleanup\<folder>.log` — read it and put the outcome in the report.
-3. If the children's reports list in-doubt artifacts, ask the user about them in one question (step 4) and delete the ones they name. Then fold the children's reports into yours and give the final report to the user **before** archiving — the conversation ends with it.
+3. Ask the user about any artifacts the children were unsure of (step 4). Then fold the children's reports into yours and give the final report to the user **before** archiving — the conversation ends with it.
 4. If your environment created your worktree (step 5.5), schedule its removal right before archiving:
    ```
    pwsh -NoProfile -File "<this skill's folder>/remove-after-exit.ps1" -Worktree <your-worktree> [-Branch <branch>] [-Force]
