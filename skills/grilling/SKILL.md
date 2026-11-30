@@ -17,7 +17,7 @@ If your environment has a tool for asking the user a multiple-choice question, a
 - **Short label** (if the tool has one): a chip of at most about 12 characters (e.g. "Storage", "Auth", "Scope").
 - **Options:** 2–4 genuinely different answers, each with a short label (1–5 words) and a description stating the trade-off or consequence. Put your recommended answer **first** and append ` (Recommended)` to its label. Don't add an "Other" option if the tool already offers free-text answers.
 - **Multi-select** only when the choices are not mutually exclusive (e.g. "Which platforms must it support?"). There, give a verdict on **every** option instead of marking one first: append ` (Recommended)` or ` (Not recommended)` to each label, and start each description with a few words on why you would or wouldn't select it.
-- If the tool can show a preview per option, use it when comparing concrete artifacts helps: code snippets, API shapes, file layouts, UI mockups.
+- If the tool can show a preview per option, use it when comparing concrete text helps: code snippets, API shapes, file layouts. Never for visual mockups (see below).
 
 Bundle questions (2–4 in one call) only when they are tiny, fully independent, and none of their answers could change how you would word the others. When in doubt, ask one.
 
@@ -26,6 +26,16 @@ Without such a tool, ask the single question in plain text with your recommended
 Between questions, never echo or restate what the user answered: they know what they picked. Write text only when it adds something: context the next question needs, pushback on an answer that looks wrong, a critique of a trade-off they may have missed, or a conflict with a fact you found. When it does, say as much as it takes; when it doesn't, go straight to the next question with no text at all.
 
 If the user answers with free text or adds notes, treat that as the real answer: it often opens branches you hadn't mapped, so re-plan before asking the next question.
+
+## Visual mockups go before the question, never in the options
+
+When a question is about how something looks (a screen, a layout, a component, a flow), the user has to see the options. Option labels, descriptions and per-option previews are small plain-text boxes, and visuals put there come out unreadable in ways you can't see from your side: spacing collapses, lines wrap, box-drawing art falls apart, markup shows as raw tags. So never put a mockup in an option. Instead:
+
+1. **Show the mockups first**, in your message text before the question, all of them together so they can be compared. Use the richest visual output your environment actually renders for the user: an HTML or SVG view, a page or artifact, an image, a file you open for them. Fall back to a text sketch in a fenced code block only when nothing richer exists, and keep it narrow (about 60 characters) so it doesn't wrap.
+2. **Name each mockup** after the option it shows (e.g. "A: Sidebar", "B: Tabs"), so each option's description only has to state the trade-off.
+3. **Then ask the question**, referring to the mockups by name ("Which layout, A–C above, ...?"), still worded so it stands on its own.
+
+Mockups are context the next question needs, so they are allowed between questions.
 
 ## Facts are yours, decisions are theirs
 
