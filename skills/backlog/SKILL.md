@@ -63,6 +63,7 @@ The **backlog home** is `backlog/` in the **skillbelle folder**: `$SKILLBELLE_HO
 - The **status folders** are always exactly these five, numbered so they sort in lifecycle order: `1-new`, `2-planned`, `3-in-progress`, `4-done`, `5-rejected`. On a flat board they sit in the project folder; on an area board each area folder has its own, created lazily the first time an item lands in one.
 - **An item's folder is its status**, and on an area board **its area folder is its area**. Changing status means moving its file to another status folder in the same area; moving it to another area means moving it to the same status folder in that area. The file stores neither. People can move files by hand too.
 - **An item's file name** is its `num` zero-padded to three digits, a dash and a slug of its title (lowercase, `a-z0-9` and dashes, at most ~50 characters): `012-undo-for-tile-delete.md`. The name never changes when the file moves. The number is the identity, unique across the whole board (`board.mjs find N` locates it).
+- **The board is local to this machine**, so nothing in git refers to it: no item numbers or board paths in commits, branches or committed files.
 
 ### Areas
 
