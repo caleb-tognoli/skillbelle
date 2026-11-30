@@ -16,7 +16,7 @@ Personal [Agent Skills](https://agentskills.io/specification) that work with any
 The skills work together, so install them as a set:
 
 - `conduct` workers plan their batch with you through `grilling`, bring the integration branch in with `gitsync`, take e2e shots with `screenshots` and tear down with `cleanup`. With no plan, `conduct` grills you into one first.
-- `backlog` feeds `conduct`: pick backlog numbers to build, or let `backlog pick [levels]` choose some, grill you on them and hand them to `conduct` (or build them inline), and the run keeps their statuses current (in progress → done with the merge commit).
+- `backlog` feeds `conduct`: pick backlog numbers to build, or let `backlog pick [levels]` choose some, grill you on them, then build them inline or hand them to `conduct`, whichever you choose, and the run keeps their statuses current (in progress → done with the merge commit).
 - `cleanup` files deferred work on the backlog, so `backlog pick` can find it later, and moves the items its session worked on to their new status.
 - `gitmerge` is `gitsync` plus landing the branch on the base; `mergeclean` is `gitmerge` plus `cleanup`, run only when the landing worked.
 - `grilling`, `backlog`, `gitsync` and `gitmerge` also work on their own.

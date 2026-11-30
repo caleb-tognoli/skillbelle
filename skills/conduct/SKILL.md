@@ -1,6 +1,6 @@
 ---
 name: conduct
-description: Run an implementation plan as an orchestrator - group its steps into batches (one worker session each, only as many as the work really needs), have each worker plan its batch with the user, review those plans, let workers implement in their own worktree and branch, test the result, hand it to the user for a final review, merge approved branches locally and clean up each worker. Runs independent batches in parallel. Use only when the user explicitly asks to conduct a plan or to run a plan this way. Never run it on your own initiative.
+description: Run an implementation plan as an orchestrator - group its steps into batches (one worker session each, only as many as the work really needs), have each worker plan its batch with the user, review those plans, let workers implement in their own worktree and branch, test the result, hand it to the user for a final review, merge approved branches locally and clean up each worker. Runs independent batches in parallel. Use only when the user explicitly asks to conduct a plan or to run a plan this way (choosing "build with conduct" when backlog pick asks how to build counts). Never run it on your own initiative.
 compatibility: Needs git, and an agent environment that can start separate user-visible sessions in their own git worktrees and send messages between sessions. Without those, the user starts the worker sessions and relays messages.
 ---
 

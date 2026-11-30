@@ -38,9 +38,8 @@ Sum it up for yourself as a short list of work in flight: what each piece is abo
 
    Otherwise pick one. Prefer `2-planned` items (already thought through), then the best value for the effort, and items that unblock or build on recent work. Pass over items whose latest log line is a deferral, or that clash with work in flight (step 3), unless nothing else fits. Don't pad the pick to make it look bigger.
 5. **Check the pick isn't built already**, in the code, for the picked items only. One that is built drops out of the pick (mention it so the user can mark it done); replace it from the shortlist if the pick needs it.
-6. **Route** the pick:
-   - **inline**, in this session: one item, or a few very easy or closely related ones that one session builds best in sequence;
-   - **with `conduct`**: several items that parallelize, or a pick too big for one session. If `conduct` isn't installed, go inline and build them one after another.
+
+How the pick gets built (inline or with `conduct`) isn't decided here: the user chooses it once the plan exists (**Choose the route**).
 
 ### Brief the pick
 
@@ -63,7 +62,7 @@ Deleting a tile in the editor is permanent today, so a misclick loses work with 
 
 When a picked item clashes with work in flight (step 3), end its block with one sentence naming that work (the session's title or the branch) and whether it's a collision or a dependency.
 
-After the items, one line on why they go together (only when there are several) and one line on the route. If work in flight made you pass over strong candidates, add one line naming them and what they wait on (`#7 and #19 skipped: the "settings rework" session is changing the same screen`). The user may swap items or change the route at any point; whether each item stays in is settled in the triage below.
+After the items, one line on why they go together (only when there are several). If work in flight made you pass over strong candidates, add one line naming them and what they wait on (`#7 and #19 skipped: the "settings rework" session is changing the same screen`). Don't announce a route: it's chosen after planning. The user may swap items at any point; whether each item stays in is settled in the triage below.
 
 ### Plan
 
@@ -74,18 +73,32 @@ Only once the brief is written: run the **`grilling` skill** on the pick, starti
 - **defer**: it stays on the board where it is, with a log line `<date> · deferred · picked, not now: <reason>`;
 - **reject**: it moves to `5-rejected` with the user's reason in its log line (section 9).
 
-After triage, recheck the pick: if items were dropped, confirm the route still fits (a single item left goes inline). If nothing is left, say so and offer to pick again; the next pick skips the items deferred in this one.
+After triage, if nothing is left, say so and offer to pick again; the next pick skips the items deferred in this one.
 
 **Rename the session** once triage has settled what's kept, when the environment has a tool that renames the current session: sessions often start with a bare `backlog pick`, so their automatic title says nothing about the work. Give it a short title, a few words, that says what the kept items are about, as one would name the change: "Undo for tile deletes", "Editor undo and autosave fixes". No item numbers, no "backlog" or "pick", no project name. Several items get one phrase covering them, not a list of titles. Rename only once; do it again only if the kept items change later. If the user set the current title themselves and declines the new one, leave it.
 
-Then grill the kept items through, and:
-- Write each item's decisions, scope first, into its `## Decisions` section and move it to `2-planned` (section 9).
-- **Inline:** grill down to an implementation plan: numbered steps, each with acceptance criteria and what's out of scope.
-- **With `conduct`:** grill what each item must do and what's out of scope, enough for a plan with one or more numbered steps per item and acceptance criteria for each; conduct's workers plan the details of their own batch with the user later. Skip conduct's own offer to build a plan: this is it.
+Then grill the kept items through, down to an implementation plan: numbered steps, one or more per item, each with acceptance criteria and what's out of scope. The route isn't chosen yet, so plan for both: the same plan is built inline step by step or handed to `conduct`, whose workers plan the details of their own batch with the user later. Write each item's decisions, scope first, into its `## Decisions` section and move it to `2-planned` (section 9).
+
+### Choose the route
+
+The route question replaces grilling's final shared-understanding question (grilling's **When another skill runs it**): hand it this question to ask in its place. It comes at the same point, once grilling's closing review turns up nothing and the decision summary is written. Ask it with the multiple-choice tool if there is one, standing on its own: name the plan's size (items, steps, the parts of the code it touches) in a few words.
+
+Three options. Put the route you recommend first, with ` (Recommended)` on its label, and give each route option a description saying why it fits or what it costs here:
+
+- **Build inline**: this session builds the plan, step by step. Fits one item, or a few very easy or closely related ones that one session builds best in sequence, when the whole plan fits in one session.
+- **Build with conduct**: worker sessions build the plan in batches, each in its own worktree, in parallel where steps are independent. Fits several items that parallelize, or a plan too big for one session: many steps, several separate parts of the code, or enough work that one session would likely run out of context.
+- **Change the plan**: always last, never recommended. The user extends or modifies the plan before anything is built.
+
+If `conduct` isn't installed, leave its option out and say so in the question; inline is then the recommendation.
+
+Then:
+
+- **Build inline** or **Build with conduct**: the user's choice is both the confirmation of the plan and an explicit request for that route. Build it that way (**Build** below) without asking again; for conduct, this answer is the user explicitly asking to conduct the plan, which the `conduct` skill requires.
+- **Change the plan**, or a free-text answer that changes it: if they haven't said what to change, ask. Grill the changes in the same loop, update the items' `## Decisions`, rerun grilling's closing review, then ask the route question again, with the recommendation recomputed for the plan as it now stands.
 
 ### Build
 
 Grilling can take a while, so first rerun the work-in-flight check (the session list and `board.mjs inflight`), comparing with what you saw before. If something new now collides with, duplicates or is depended on by the pick, tell the user what and ask whether to build anyway, narrow the scope or wait.
 
 - **Inline:** move the items to `3-in-progress` and implement the plan, following the lifecycle in section 9 (on to `4-done` with the commit as `ref` once the work is committed).
-- **With `conduct`:** run the `conduct` skill with the plan from grilling and the items' numbers and file paths. Conduct moves them through `3-in-progress` and `4-done` itself.
+- **With `conduct`:** run the `conduct` skill with the plan from grilling and the items' numbers and file paths, telling it the user chose this route. Skip conduct's own offer to build a plan: this is it. Conduct moves the items through `3-in-progress` and `4-done` itself.
