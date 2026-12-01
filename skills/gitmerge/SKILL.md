@@ -82,7 +82,7 @@ Skip this if `git rev-list --merges <source>..HEAD` is empty: the branch is alre
 
 `--rebase` keeps the branch's own commits and needs no new message.
 
-1. Read the base's recent subjects (`git log --oneline -n 20 <base>`) and match their style: tense, prefixes, length, issue references.
+1. Read the base's recent subjects (`git log --oneline -n 20 <base>`) and match their style: tense, prefixes, length, issue references. Commit-message rules in the user's instructions win over the history.
 2. **Squash**: a subject that says what the branch's work does as a whole, then a short body listing its changes, drawn from the branch's own commits (`git log --no-merges <source>..HEAD`) and what this session did. Leave gitsync's merge commits out.
 3. **Merge**: the repo's merge-subject convention if it has one (e.g. `Merge branch '<branch>'`), else a subject like the squash one, plus a short summary body.
 4. Write it to a file in the scratch directory.
