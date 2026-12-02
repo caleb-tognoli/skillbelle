@@ -73,7 +73,7 @@ plan batches → user OK → start workers
 
 ## Start workers
 
-Start a worker for each batch whose dependencies are merged: a new session, with a fresh context, in its own git worktree on a new branch cut from the integration branch, titled `B<n>: <short title>`.
+Start a worker for each batch whose dependencies are merged: a new session, with a fresh context, in its own git worktree on a new branch cut from the integration branch, titled `B<n>: <short title>`. As a worker conducting its own batch, or when a direct start is refused (on a turn another session's message started, or by the permission mode), propose it instead as a card the user starts, and tell them it's waiting.
 
 The brief contains:
 1. `Read <path>/worker.md first and follow it for this whole session; re-read it if your earlier context is summarized or lost. Plan the batch with the user by running the grilling skill, as worker.md describes.` Use the absolute path of this skill's folder (the directory that contains this SKILL.md).

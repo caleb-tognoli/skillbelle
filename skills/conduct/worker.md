@@ -43,7 +43,7 @@ Plan the batch by running the **`grilling` skill** with the user, scoped to your
 - The design tree is your batch's steps: behaviour, UX, data model, interfaces, migrations, test approach and verification mode. Decisions the brief or the plan already records are settled: don't reopen them unless the code contradicts them.
 - Facts come from the code you read in **Start**, not from the user (grilling's "facts are yours" rule).
 - Anything outside your batch that comes up is not yours to decide: note it for `[BLOCKED]` or the plan's open questions instead of grilling the user on it.
-- If the tree turns out too big for one reviewable plan, make the split itself a grilling question, and say in the plan which steps you're handing back.
+- If the tree turns out too big for one reviewable plan, make the split itself a grilling question: hand steps back (say which in the plan), or conduct the batch yourself (**Conduct your batch**).
 - Grilling's final check ("have we reached a shared understanding?") is the user's OK to send the plan. Its decision summary is the plan's "decisions made with the user" list.
 
 If the grilling skill isn't installed, follow the same loop by hand: one question at a time, most load-bearing first, your recommended answer first.
@@ -89,6 +89,13 @@ When `[REVIEW rN]` arrives:
    - deviations from the plan (there should be none; changes go through `[PLAN]`) and known limitations
 
 Keep the environment running from `[READY]` until `[CLEANUP]`. Both the orchestrator and the user test in it.
+
+## Conduct your batch
+
+If the batch turns out longer or more complex than planned, or would go faster in parallel, you may conduct it instead of building it yourself:
+- Propose it to the user while planning, as a grilling question. Their yes counts as asking for conduct, and your plan lists the sub-batches for the orchestrator's review.
+- After `[GO]`, follow conduct's `SKILL.md` (in this folder) for your batch. Your branch is the integration branch, your plan's sub-batches are its approved batches, your screenshots subfolder is the run folder, and sub-workers split your ports, DB suffix and container prefix.
+- Upward you're still a worker: send `[READY]` once every sub-batch is merged into your branch.
 
 ## Issues, user comments, sync
 
