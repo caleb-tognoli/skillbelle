@@ -25,7 +25,11 @@ Sum it up for yourself as a short list of work in flight: what each piece is abo
 
 ### Choose
 
-1. **Candidates** are the items in `2-planned` and `1-new` with a matching size (and area): `board.mjs list --status new,planned [--size <levels>] [--area <areas>] --detail` (without levels, leave moonshots out of what you consider). Never pick from `3-in-progress`, `4-done` or `5-rejected`. If there are none, say so (and which levels have items: `list` without `--size`) and stop.
+1. **Candidates** are the items in `2-planned` and `1-new` with a matching size (and area). Never pick from `3-in-progress`, `4-done` or `5-rejected`. Read at most **30** of them:
+   - Count first: `board.mjs list --status new,planned --size <levels> [--area <areas>] --count` (without levels, `--size quick,easy,medium,hard`). If there are none, say so (and which levels have items: `--count` without `--size`) and stop.
+   - **More than 30 on an area board, with no area given:** choose the area to work on yourself, don't ask the user. Weigh the per-area counts, the work in flight (prefer areas nothing in flight touches) and recent work worth building on; take a second area only if one alone has too few candidates. Add it as `--area` from here on, and name it in the brief with a few words on why.
+   - **Still more than 30:** add `--oldest 30`, so you read the 30 oldest.
+   - Then read them: the same command with `--detail` instead of `--count`.
 2. **Shortlist** from that output alone (summary, where/also, last log line): don't open candidates' files to shortlist. Then read the shortlisted files in full, a handful at most.
 3. Weigh each shortlisted item against the work in flight (its `where`, `also` and approach against the files and parts of the code each piece touches):
    - **duplicate**: work in flight already does it, or most of it. Don't pick it; mention which session or branch has it.

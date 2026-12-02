@@ -46,6 +46,8 @@ node "<skill>/board.mjs" <command>
                               --size quick,easy,medium,hard,moonshot (qw and bucket names work)
                               --area <a,b> (also matches items that list the area in `also`)
                               --detail adds each item's summary, where/also and last log line
+                              --oldest <N> keeps only the N oldest matches (by created date)
+                              --count prints only the counts: by status, and by area on an area board
   find <N>...                 each item's line and file path
   next                        the next free item number
   check                       the area check alone (section 11)

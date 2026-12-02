@@ -9,7 +9,9 @@
 //                                (default open), --size quick,easy,... (qw, quick wins, moonshots ok), --area a,b
 //                                (items homed there; add --also to include items that list
 //                                the area in `also`); --detail adds each item's
-//                                summary, where/also and last log line
+//                                summary, where/also and last log line; --oldest N keeps
+//                                the N oldest by created date; --count prints only counts
+//                                (by status, and by area on an area board)
 //   find <N>...                  path, status and area of items by number
 //   next                         the next free item number
 //   check                        the area check (SKILL.md section 11): split/merge offers, uncovered code
@@ -36,7 +38,7 @@ for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
         const k = a.slice(2);
-        if (['detail', 'no-check', 'also'].includes(k)) opts[k] = true;
+        if (['detail', 'no-check', 'also', 'count'].includes(k)) opts[k] = true;
         else opts[k] = argv[++i];
     } else pos.push(a);
 }
@@ -360,8 +362,17 @@ switch (cmd) {
         const sizes = opts.size ? opts.size.split(',').map(s => sizeOf(s) ?? die(`unknown size "${s}"; use ${SIZES.join(', ')} or qw`)) : null;
         const areas = opts.area ? opts.area.split(',').map(s => s.trim()) : null;
         if (areas) for (const a of areas) if (!areaNames.includes(a) && !b.items.some(i => i.area === a)) die(`no area "${a}"; areas: ${areaNames.join(', ')}`);
-        const items = sorted(b.items.filter(i => st.includes(i.status) && (!sizes || sizes.includes(i.size)) && (!areas || areas.includes(i.area) || (opts.also && i.also.some(x => areas.includes(x))))));
-        console.log(`${items.length} item(s)${b.layout === 'areas' ? ' (#num · status · size · tag · area · title)' : ' (#num · status · size · tag · title)'}`);
+        let items = sorted(b.items.filter(i => st.includes(i.status) && (!sizes || sizes.includes(i.size)) && (!areas || areas.includes(i.area) || (opts.also && i.also.some(x => areas.includes(x))))));
+        if (opts.count) {
+            const tally = key => Object.entries(items.reduce((m, i) => (m[key(i)] = (m[key(i)] ?? 0) + 1, m), {})).sort((x, y) => y[1] - x[1]).map(([k, n]) => `${k} ${n}`).join(', ');
+            console.log(`${items.length} item(s)${items.length ? `; by status: ${tally(i => SHORT[i.status])}` : ''}`);
+            if (b.layout === 'areas' && items.length) console.log(`by area: ${tally(i => i.area)}`);
+            break;
+        }
+        const total = items.length, oldest = opts.oldest ? Number(opts.oldest) : 0;
+        if (opts.oldest && !(oldest > 0)) die(`--oldest needs a positive number, got "${opts.oldest}"`);
+        if (oldest && total > oldest) items = sorted([...items].sort((x, y) => (x.created || '9999').localeCompare(y.created || '9999') || byNum(x, y)).slice(0, oldest));
+        console.log(`${items.length < total ? `${items.length} of ${total} item(s), the oldest by created date` : `${total} item(s)`}${b.layout === 'areas' ? ' (#num · status · size · tag · area · title)' : ' (#num · status · size · tag · title)'}`);
         print(items, b, opts.detail);
         break;
     }
