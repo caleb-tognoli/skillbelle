@@ -17,6 +17,7 @@ Every message between the orchestrator and a worker starts with one of these tag
 | `[SYNCED]` | worker → orchestrator | The new HEAD sha and test results. |
 | `[BLOCKED]` | worker → orchestrator | The worker needs a decision, or something outside its batch. |
 | `[CLEANUP]` | orchestrator → worker | Branch merged; run `cleanup --from-parent`. |
+| `[CLEANED]` | worker → orchestrator | Cleanup report, sent right before the worker archives itself. |
 
 Item numbers:
 - review comments and issues: `rN.1`, `rN.2`, …

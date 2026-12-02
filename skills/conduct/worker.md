@@ -17,7 +17,7 @@ Other skills you'll use: `grilling` to plan with the user, `screenshots` for e2e
 
 ```
 plan with the user → [PLAN] ⇄ [REVIEW] (resolved with the user) → [GO]
-  → build → [READY] ⇄ [ISSUES] / user comments / [SYNC] → [CLEANUP]
+  → build → [READY] ⇄ [ISSUES] / user comments / [SYNC] → [CLEANUP] → [CLEANED] → archive
 ```
 
 ## Invariants
@@ -112,6 +112,6 @@ If the batch turns out longer or more complex than planned, or would go faster i
 
 ## Cleanup
 
-When `[CLEANUP]` arrives, run the cleanup skill as the message says (`--from-parent`). It stops your environment, drops your test DBs, deletes your branch and reports back. Don't archive yourself.
+When `[CLEANUP]` arrives, run the cleanup skill as the message says (`--from-parent`). It stops your environment, drops your test DBs, deletes your branch, sends the orchestrator its report as `[CLEANED]`, schedules your worktree's removal and archives this session.
 
 During cleanup, the base branch is the **integration branch**, not the repo default. Your commits are merged there and are deliberately never pushed. If `git merge-base --is-ancestor HEAD <integration>` passes, delete the branch without asking.

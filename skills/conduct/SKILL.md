@@ -35,7 +35,7 @@ Files in this folder:
 plan batches → user OK → start workers
   → worker plans with the user → [PLAN] ⇄ [REVIEW] → [GO]
   → worker builds → [READY] ⇄ [ISSUES]
-  → user review ⇄ comments → merge (⇄ [SYNC]) → [CLEANUP] → archive
+  → user review ⇄ comments → merge (⇄ [SYNC]) → [CLEANUP] → [CLEANED] → worker archives itself
   → start the batches whose dependencies are now merged
 ```
 
@@ -151,26 +151,25 @@ When a batch is ready in your view, it's ready for the user's review, not for me
 
 ## Clean up a worker
 
-1. Send: `[CLEANUP] Run the cleanup skill now with "--from-parent". Your branch is merged into <integration>. Clean up everything you and your sub-sessions created, do NOT archive yourself, and finish with a short report of what you removed and skipped.`
+1. Send: `[CLEANUP] Run the cleanup skill now with "--from-parent". Your branch is merged into <integration>. Clean up everything you and your sub-sessions created, send me a short report of what you removed and skipped tagged [CLEANED], then archive yourself.`
 2. If it answers with `[BLOCKED]` and a list of loose ends (cleanup's step 0), settle each one first. Decide yourself where the plan and the user's earlier answers already settle it, and ask the user otherwise. The options: fix it in the worker (then test and merge again as usual), put it on the backlog, or drop it. Send the decisions back, and the worker carries on with cleanup.
-3. When its report arrives:
-   - Archive the worker session, with reason "batch merged" (or ask the user to, if you can't).
-   - Remove its worktree (its `cwd` from the session list) and branch now that its process is gone. Archiving alone often leaves the folder, because the app parks it for reuse:
+3. When its `[CLEANED]` report arrives (or its cleanup turn ends without one: read its last message with your session tools instead):
+   - Ask the user about any artifacts it was unsure of (cleanup's step 4), and delete the ones they say to.
+   - Update the ledger.
+   - The worker archives itself and removes its own worktree. Only if it's idle and still not archived, archive it with reason "batch merged" (or ask the user to, if you can't), then remove its worktree (its `cwd` from the session list) and branch. Archiving alone often leaves the folder, because the app parks it for reuse:
      ```
      pwsh -NoProfile -File "<cleanup skill's folder>/remove-after-exit.ps1" -Worktree <worker-worktree> -Now [-Branch <worker-branch>]
      ```
      Pass `-Branch` only if the branch still exists and `landed.ps1` (also in the cleanup skill's folder) says it landed in `<integration>`. Don't rely on `git branch -d`: it also refuses while the branch is still checked out in the worker's worktree, or when your HEAD isn't `<integration>`, and the branch gets left behind. The script deletes it after the worktree is gone. Skip the whole step if the worktree is shared with a session that is still live. Read the log (`%TEMP%\skillbelle-cleanup\<folder>.log`) for the outcome.
-   - Confirm nothing is still listening on its ports.
-   - Ask the user about any artifacts it was unsure of (cleanup's step 4).
-   - Update the ledger.
 
 ## Finish
 
 When every batch is merged and cleaned up:
 1. Run the full build and tests one last time.
-2. Report:
+2. List the sessions you started. Any worker still not archived gets the fallback in **Clean up a worker**, step 3.
+3. Report:
    - the merged batches, with their steps and merge commits
    - the screenshots run folder
    - anything left for the user
    - anything the cleanups skipped
-3. Don't push, and don't archive yourself.
+4. Don't push, and don't archive yourself.

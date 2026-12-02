@@ -9,7 +9,7 @@ Run this when the session's work is done. The goal: after it finishes, nothing t
 
 Options the request may carry:
 - `--force` — don't stop to ask about uncommitted changes or unpushed commits; discard them.
-- `--from-parent` — the session that started this one asked for the cleanup. Do every step **except** archiving yourself (step 8); the parent archives you once you report back.
+- `--from-parent` — the session that started this one asked for the cleanup. Loose ends and unsure artifacts go to the parent, and you send it your report (step 7) before archiving yourself as usual.
 
 ## Ground rules
 
@@ -55,7 +55,7 @@ Skip this step if you started no separate sessions. Sub-agents that ran inside y
 3. Skip remote sessions that can't report back; list them in the report for the user to handle.
 4. For each remaining child:
    - If it's busy, stop it.
-   - Send it: `Run the cleanup skill now with "--from-parent"<, "--force" if you got it>. Clean up everything you and your own sub-sessions created, do NOT archive yourself, and finish with a short report of what you removed and skipped.`
+   - Send it: `Run the cleanup skill now with "--from-parent"<, "--force" if you got it>. Clean up everything you and your own sub-sessions created, send me a short report of what you removed and skipped, then archive yourself.`
    - Each child recurses into its own children the same way.
 5. Carry on with steps 3–7 for yourself while they work. Don't poll them.
 
@@ -110,7 +110,6 @@ Skip this step if you started no separate sessions. Sub-agents that ran inside y
 4. Remote branch: delete (`git push origin --delete <branch>`) only if you created it, it has no open PR, and it landed (step 5.1) or the user confirmed.
 5. The worktree directory:
    - **Worktree your environment created for this session**: you can't delete it from inside (on Windows your own session process keeps the folder locked), and archiving doesn't reliably delete it either: the Claude desktop app parks clean archived worktrees in a reuse pool for later sessions. So leave it for now, make sure it's clean (`git status` empty), and remove it in step 8 with `remove-after-exit.ps1` in this skill's folder, which runs outside the session and deletes the folder once the session process has exited.
-   - **With `--from-parent`**: leave it clean; the parent removes it after archiving you (step 8.2).
    - **Worktree you made yourself** that you are not currently in: `git -C <main-checkout> worktree remove --force <path>` then `git worktree prune`. If you are in it, move out first.
 
 ## 6. Update the backlog and the project memory
@@ -148,18 +147,17 @@ This session's history is the only record of what it learned, and archiving ends
 
 Write a short report: loose ends from step 0 (fixed now, deferred to the board with their numbers, dropped, or "no loose ends"), backlog items updated in step 6 (`#3 → Done`) and memory saved, changed or deleted (or "nothing for memory"), removed (processes, files, projects, DBs, artifacts, branch/worktree), the screenshots folder filed under `_done/` (its new path), skipped and why, and anything the user still needs to handle (remote sub-sessions, kept branches with open PRs, things you weren't sure were yours).
 
-- With `--from-parent`: stop here with that report. Do not archive yourself.
-- Otherwise continue to step 8.
+With `--from-parent`, also send it to the parent session with your session-messaging tool (a `conduct` worker tags it `[CLEANED]`): writing it only in your own conversation never reaches the parent. Then continue to step 8.
 
 ## 8. Wait for sub-sessions, then archive
 
 1. If any child from step 2 hasn't reported back yet, say in one line which ones you're waiting on and stop. Resume here when they report (these instructions still apply).
-2. When every child has reported: read each report, then archive each child (reason: "cleanup"). Once a child is archived its process is gone, so remove its worktree (its `cwd` from the session list) right away, unless it shares a worktree with a session that is still live:
+2. When every child has reported, read each report. Children archive themselves and remove their own worktrees. If one is still not archived once it has reported and gone idle, archive it (reason: "cleanup"), then remove its worktree (its `cwd` from the session list) right away, unless it shares a worktree with a session that is still live:
    ```
    pwsh -NoProfile -File "<this skill's folder>/remove-after-exit.ps1" -Worktree <child-worktree> -Now [-Branch <child-branch>] [-Force]
    ```
    Pass `-Branch` if the child's branch still exists and passes the same safety checks as step 5 (run `landed.ps1` with your own branch among the targets, since children usually land in your branch). Pass `-Force` only if the user confirmed discarding the child's uncommitted changes or `--force` was passed; without it a dirty worktree is skipped. The script prints nothing on success; its log is `%TEMP%\skillbelle-cleanup\<folder>.log` — read it and put the outcome in the report.
-3. Ask the user about any artifacts the children were unsure of (step 4). Then fold the children's reports into yours and give the final report to the user **before** archiving — the conversation ends with it.
+3. Ask the user about any artifacts the children were unsure of (step 4), and delete the ones they say to. Then fold the children's reports into yours and give the final report to the user **before** archiving — the conversation ends with it.
 4. If your environment created your worktree (step 5.5), schedule its removal right before archiving:
    ```
    pwsh -NoProfile -File "<this skill's folder>/remove-after-exit.ps1" -Worktree <your-worktree> [-Branch <branch>] [-Force]
