@@ -56,7 +56,7 @@ Raise each problem you find as a new question (same one-at-a-time loop), with yo
 When the user ran grilling on its own (no other skill called it), the decisions otherwise live only in this conversation. After they confirm, offer once, in a single question, to keep them:
 
 - in an existing item of the project's backlog (`backlog` skill), under its `## Decisions` section, if the grilling was about one;
-- as a new backlog item, filed the way the `backlog` skill's `add` does, with the decisions in its `## Decisions` section;
+- as a new backlog item, filed the way the `backlog` skill's `add` does, with the decisions in its `## Decisions` section (only if the project already has a board);
 - in a markdown file where the user says;
 - or not at all.
 
