@@ -1,6 +1,6 @@
 # backlog: file formats
 
-Read this before writing anything on a board: creating a board, filing an item (`add`, a brainstorm, items other skills file, a split), or creating an area's folder. Listing, showing and picking don't need it. Sections 0–2, 8, 9 and 11 are in `SKILL.md`.
+Read this before writing anything on a board: creating a board, filing an item (`add`, a brainstorm, items other skills file, a merge or split of items, an area split), or creating an area's folder. Listing, showing and picking don't need it. Sections 0–2, 8, 9 and 11 are in `SKILL.md`.
 
 ## 0. The board (continued): files
 
@@ -166,4 +166,4 @@ Make deleting tiles undoable; today `TileEditor.delete_selected()` is destructiv
 The point of a file per item is that it **carries its full context**: someone, or another agent (for example a `conduct` worker), should be able to pick the item up later from the file alone, without redoing your research. So write down what you learned while reading the code: concrete paths, function names, the current behavior, the constraints you noticed. Keep it tight: bullets and short paragraphs, not an essay. The first paragraph is the one-or-two-sentence summary that the chat output and board listings use (`board.mjs` shows it), so make it stand on its own.
 
 - **Moonshots** replace `## Context` and `## Approach` with a single `## The dream`: what it would be like, with no implementation talk.
-- **The file grows with the item.** Decisions from a `grilling` session go in a `## Decisions` section; anything learned while building it goes under `## Context` or `## Approach`; every status or area change gets a `## Log` line (`date · status · note`, or `date · moved · <from> → <to>: <why>`). A rejection's log line holds the reason. Bump `updated` on every change.
+- **The file grows with the item.** Decisions from a `grilling` session go in a `## Decisions` section; anything learned while building it goes under `## Context` or `## Approach`; every status or area change gets a `## Log` line (`date · status · note`, or `date · moved · <from> → <to>: <why>`), and so does every merge and split (`SKILL.md` section 9). A rejection's log line holds the reason. Bump `updated` on every change.

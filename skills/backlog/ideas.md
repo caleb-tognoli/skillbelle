@@ -86,4 +86,4 @@ Use this format, numbering with each item's `num`:
 - Keep each item to one or two sentences here; the full context is in its file.
 - For non-moonshot items, point at the file(s) or area where the work would happen when it helps.
 - On an area board, end with the area that should come next by the ranking in section 3, in one line (`Next stalest: generator (never brainstormed)`).
-- End with the board's folder path, and one line inviting the user to pick numbers to implement, plan or reject, or to let you choose with `pick [<levels>]`. Mention once that several items can be built together with the `conduct` skill (it grills them into a plan and runs it through worker sessions), if it's installed.
+- End with the board's folder path, and one line inviting the user to pick numbers to implement, plan, merge or reject, or to let you choose with `pick [<levels>]` or `plan [<levels>]`. Mention once that several items can be built together with the `conduct` skill (it grills them into a plan and runs it through worker sessions), if it's installed.
