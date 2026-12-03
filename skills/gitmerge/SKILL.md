@@ -1,6 +1,6 @@
 ---
 name: gitmerge
-description: Land the current branch on its base branch (main, master, develop or any other) locally - first bring the base in with the gitsync skill, then squash, rebase or merge the branch onto the local base, choosing the strategy after the sync from the project's conventions, the base's history, the branch's commits and how the sync went, or asking when in doubt (--squash, --rebase or --merge force one). Writes any commit message itself (--confirm-message shows the draft first), verifies the base ends up with exactly the branch's tested tree, never pushes, never runs cleanup, and reports what landed. When the session is on the base branch itself, it just commits the session's work there. Use when the user asks to merge their branch into main, land it on main, squash it onto main, or sync and merge. Also run by other skills (e.g. mergeclean).
+description: Land the current branch on its base branch locally: sync with gitsync, then squash, rebase or merge, verify and report. Never pushes. Use when the user asks to merge or land their branch on main, or to sync and merge; also run by other skills.
 ---
 
 # gitmerge — land the branch on the base

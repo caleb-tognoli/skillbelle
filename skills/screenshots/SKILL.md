@@ -1,6 +1,6 @@
 ---
 name: screenshots
-description: Save screenshots of a running web app to disk with the shared headless-Edge runner (shots.mjs in this skill's folder), into the user's shared screenshots folder (~/skillbelle/screenshots, one folder per project). Use whenever a session needs on-disk screenshots or visual proof of a UI - e2e/live tests, conduct e2e batches, before/after shots of a UI change, frame strips of an animation - or when the user mentions "our shared (screenshots) folder". Use it instead of writing your own CDP/Playwright/headless-browser script.
+description: Save screenshots of a running web app to the shared screenshots folder with this skill's headless-Edge runner. Use whenever a session needs on-disk screenshots or visual proof of a UI (e2e tests, before/after, animation frames), instead of writing your own browser script.
 compatibility: Windows with Microsoft Edge, Node.js 22+ and PowerShell.
 ---
 

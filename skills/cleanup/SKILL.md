@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: Make the current agent session clean up after itself and close - first settle loose ends (deferred work and missed fixes are either discussed and done now, or put on the project's backlog for later), then stop every process it started, delete probe files, throwaway projects and test databases it created, delete temporary artifacts it published, move its screenshots folder into the project's _done folder, delete its own worktree and branch, have the sub-sessions it started do the same, bring the backlog items it worked on up to date and save what it learned to the project memory, then archive the session. Use only when the user explicitly asks to run cleanup (including through mergeclean), or when the parent session that started this one asks for it. Never run it on your own initiative.
+description: Close the current session cleanly: settle loose ends, stop its processes, delete its temp files, worktree and branch, update backlog and memory, then archive it. Only when the user explicitly asks for cleanup (or via mergeclean) or a parent session asks; never on your own initiative.
 ---
 
 # cleanup — leave no trace, then archive

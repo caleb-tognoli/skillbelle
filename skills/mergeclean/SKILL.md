@@ -1,6 +1,6 @@
 ---
 name: mergeclean
-description: End a session in one step - land the current branch on its base with the gitmerge skill (gitsync, then squash, rebase or merge, chosen from context or asked; --squash, --rebase, --merge, --confirm-message and --local are passed through), or, when the session worked on the base itself, commit its work there; and only if it landed, run the cleanup skill to settle loose ends, delete the branch and worktree, update the backlog and memory, and archive the session. If the landing stops or fails, nothing is cleaned up. Never pushes. Use when the user asks to merge and clean up, land this and close the session, or wrap up the session onto main. Running it counts as the user asking for cleanup; to land without cleaning up, use gitmerge instead.
+description: Land the current branch with gitmerge, then, only if it landed, run cleanup. Never pushes. Use when the user asks to merge and clean up, or to land this and close the session. To land without cleaning up, use gitmerge.
 ---
 
 # mergeclean — land the branch, then clean up
