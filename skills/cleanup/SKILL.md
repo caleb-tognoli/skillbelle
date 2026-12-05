@@ -82,7 +82,7 @@ Skip this step if you started no separate sessions. Sub-agents that ran inside y
 - **Published artifacts** (e.g. Claude Code's Artifacts), only ones this session created: delete those that were clearly throwaway (a preview, probe or superseded draft). Artifacts are also used for permanent work, so if in any doubt, ask the user (title and link, batched with any other question); with `--from-parent`, list them in your report and the parent asks (step 8.3). `--force` doesn't skip that question.
 - Kept on purpose: deliverables the user asked for, committed work, and anything listed in step 7.
 - **Never delete anything in the skillbelle folder** (`$SKILLBELLE_HOME`, else `~/skillbelle/`), e.g. the screenshots the `screenshots` skill saved under `screenshots/` or the backlog boards under `backlog/`. Skills put files there for the user to keep; they are not probe files.
-- **File your screenshots folder under `_done/`**, if this session has one: the topic folder it created in the project's folder in the screenshots home (`screenshots/<project>/<topic>/`, see the `screenshots` skill), or, for a `conduct` orchestrator, its run folder.
+- **File your screenshots folder under `_done/`**, if this session has one: the topic folder it created in the project's folder in the screenshots home (`screenshots/<project>/<topic>/`, see the `screenshots` skill), or, for a `conduct` conductor, its run folder.
   - Move it whole into that project folder's `_done/` (create `_done/` if it's missing), keeping its name; if `_done/` already has a folder of that name, add `-2`, `-3`, ….
   - Only a folder whose creation is in your history. A topic folder you only added shots to was created by another session: leave it. Never move the project folder, its `README.md`, or anything already in `_done/`.
   - With `--from-parent`, skip this when your folder sits inside the parent's folder (a `conduct` worker's subfolder of the run folder): the parent moves the whole run folder with it.
@@ -94,7 +94,7 @@ Skip this step if you started no separate sessions. Sub-agents that ran inside y
    - `git status --porcelain` (uncommitted changes — probe files from step 4 are already gone, so anything left is real).
    - **Has the branch's work already landed?** Session work is often brought in with a **squash merge**, so "commits not on base" is NOT evidence of unsaved work. Check before ever asking:
      1. `git fetch origin --prune` (ignore failure — then use local refs only).
-     2. Collect the targets: the base branch locally and as `origin/<base>`; if a parent session started you, the parent's branch (e.g. a conduct orchestrator merges workers into its own branch, not main); and the branch yours was created from, if different.
+     2. Collect the targets: the base branch locally and as `origin/<base>`; if a parent session started you, the parent's branch (e.g. conduct's conductor merges workers into its own branch, not main); and the branch yours was created from, if different.
      3. Run the checker `landed.ps1` in this skill's folder (PowerShell 7). It tests ancestor merge / fast-forward, rebase or cherry-pick, squash merge, and "content already there" for squashes touched up afterwards:
         ```
         pwsh -NoProfile -File "<this skill's folder>/landed.ps1" -Repo <main-checkout> -Branch <branch> -Targets <base>,origin/<base>,<parent-branch>
@@ -128,7 +128,7 @@ This session's history is the only record of what it learned, and archiving ends
    - decisions made with the user about it → its `## Decisions` section.
 
    Each change gets a `## Log` line and bumps `updated`. Leave items that are already up to date.
-3. If the parent manages these items' status (a `conduct` orchestrator moves them itself when it merges), leave the status alone and only add what you learned to their files.
+3. If the parent manages these items' status (`conduct`'s conductor moves them itself when it merges), leave the status alone and only add what you learned to their files.
 
 **Project memory**: only if your environment gives the agent a persistent memory for this project (for example Claude Code's auto memory). If it has none, skip this; don't create one, and don't edit repo files such as `CLAUDE.md` or `AGENTS.md` for it.
 

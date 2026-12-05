@@ -1,6 +1,6 @@
-# conduct — grouping steps into batches and waves
+# conduct — grouping steps into batches
 
-> Read by the orchestrator during **Plan batches**.
+> Read by the conductor during **Plan batches**.
 
 For each step, note what it touches: files and folders, DB schema and migrations, shared config, public interfaces, and the area of the app.
 
@@ -21,14 +21,14 @@ A worker costs the user a planning Q&A, a review loop, a test environment and a 
 
 When in doubt, batch. If the plan's steps are already sized for one implementer each, map them 1:1. Merge two of them only if both are tiny and in the same area.
 
-## Waves (what runs at the same time)
+## Running in parallel
 
 Two batches can run in parallel only if all of these hold:
 - neither needs the other's result
 - they share no files, no migrations and no shared config (DI registration, routing, appsettings)
 - neither changes an interface the other uses
 
-There's no cap on how many workers run at once. A batch that depends on another starts only after that one is merged, so its worktree includes the merged work.
+If they can't, the later one **waits on** the earlier one. There's no cap on how many workers run at once. A batch starts as soon as every batch it waits on is merged, so its worktree includes the merged work.
 
 ## Resources
 

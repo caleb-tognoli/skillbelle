@@ -150,7 +150,7 @@ Reply in one line (`#41 Export map as PNG · Feature · easy → New`, plus `· 
 - When that work is committed (or its PR merged), move them to `4-done` with the commit hash or PR link as `ref`, and note in the file anything about how it was actually built that differs from `## Approach`.
 - If the user says no to an item ("skip 4, we'll never do that"), move it to `5-rejected` with their words in the log line.
 - When the user wants to think items through before building them, run `plan N…` on them (section 10).
-- When a `conduct` run builds backlog items, the orchestrator follows this lifecycle: `3-in-progress` when a batch's worker starts, `4-done` with the merge commit when it merges.
+- When a `conduct` run builds backlog items, the conductor follows this lifecycle: `3-in-progress` when a batch's worker starts, `4-done` with the merge commit when it merges.
 
 Reply in one line per change (`#3 Cap history → In progress`, `#4 → merged into #7`, `#12 → split: #12, #44, #45`), plus the board's folder path.
 

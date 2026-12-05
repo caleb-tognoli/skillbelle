@@ -5,7 +5,7 @@
   or the same content committed some other way.
 
 .EXAMPLE
-  pwsh -File landed.ps1 -Repo C:\src\my-repo -Branch feature/x -Targets main,origin/main,orchestrator-branch
+  pwsh -File landed.ps1 -Repo C:\src\my-repo -Branch feature/x -Targets main,origin/main,conductor-branch
 
   Exit code 0 = landed in at least one target, 1 = not landed (or only partly), 2 = usage error.
 #>
