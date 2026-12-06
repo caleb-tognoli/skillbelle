@@ -93,7 +93,7 @@ Show, `ideas`, `add`, `pick` and `plan` also run the area check (section 11) bef
 
 Place each item (except moonshots) by the effort it would take *in this codebase*, judged from what you read:
 
-- **Quick wins** (`quick`): under an hour or so, low risk, high value for the effort. A few lines, a config tweak, a missing label or state. `qw` is always a valid abbreviation for it, in any argument or reply where a size or bucket name is accepted (`pick qw`, "make #4 a qw"); still write `quick` in the frontmatter.
+- **Quick wins** (`quick`): under an hour or so, low risk. A few lines, a config tweak, a missing label or state. `qw` is always a valid abbreviation for it, in any argument or reply where a size or bucket name is accepted (`pick qw`, "make #4 a qw"); still write `quick` in the frontmatter.
 - **Easy** (`easy`): a few hours to a day, contained to one area.
 - **Medium** (`medium`): a few days; touches several parts, may need new UI plus logic plus persistence.
 - **Hard** (`hard`): a week or more; architectural change, new subsystem, tricky algorithms, migrations or external services.
