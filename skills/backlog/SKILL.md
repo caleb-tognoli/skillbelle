@@ -17,7 +17,7 @@ Decide the mode from the first word after the skill name:
 | `<area name>`, `board <area>` | **Show an area** (section 1), area boards only |
 | `<levels>…`, `board <levels>…` | **Show by level** (section 1): only items of those sizes (`backlog qw`, `backlog easy medium`); on an area board an area name may follow (`backlog easy core-chat`) |
 | `show N` | **Show an item** (section 2) |
-| `ideas [<area>]`, `ideas all` | **Brainstorm** (sections 3–7, in `ideas.md`): new items for the whole project, for the feature/screen/area described after `ideas`, or for every area (`all`, area boards only) |
+| `ideas [<area>]`, `ideas all` | **Brainstorm** (sections 3–7, in `ideas.md`): drafts new items for the whole project, for the feature/screen/area described after `ideas`, or for every area (`all`, area boards only), then reviews them with the user one by one and files only what they approve (rejected ones too, with the reason) |
 | `add <description>` | **Add an item** (section 8) |
 | `move N… <status>`, `move N… <area>`, `start N…`, `done N… [ref]`, `reject N… [reason]`, `reopen N…` | **Change status or area** (section 9) |
 | `merge N M…`, `split N [<how>]` | **Merge or split items** (section 9) |

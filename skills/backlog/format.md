@@ -147,7 +147,7 @@ Make deleting tiles undoable; today `TileEditor.delete_selected()` is destructiv
 
 ## Log
 
-- 2026-11-16 · new · proposed by a brainstorm (scope: tile editor)
+- 2026-11-16 · new · proposed by a brainstorm (scope: tile editor), approved by the user
 - 2026-11-18 · in progress · started
 ```
 
