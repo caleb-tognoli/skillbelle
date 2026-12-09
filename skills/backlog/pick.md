@@ -14,9 +14,9 @@ Both run the stages below; where `plan` differs, the stage says so.
 
 Each level is a size (`SKILL.md` section 0, **Levels**). With levels, pick only items of those sizes. Without levels, `pick` picks from any size except `moonshot`: moonshots are picked only when asked for by name. `plan` takes every size: splitting a moonshot into buildable items is a good use of it.
 
-On an area board, any argument that is an area's name narrows the pick to items homed in those areas. Without areas, the whole board is in play.
+Priority words narrow the pick to those priorities (`SKILL.md` section 0, **Priorities**); `pick low` is how low items get picked on purpose. On an area board, any argument that is an area's name narrows the pick to items homed in those areas. Without areas, the whole board is in play.
 
-If an argument is neither a level nor an area, say so, list the valid levels (and areas) and stop.
+If an argument is neither a level, a priority nor an area, say so, list the valid levels and priorities (and areas) and stop.
 
 ### Check the work in flight
 
@@ -29,24 +29,28 @@ Sum it up for yourself as a short list of work in flight: what each piece is abo
 
 ### Choose
 
-1. **Candidates** are the items in `2-planned` and `1-new` with a matching size (and area). Never pick from `3-in-progress`, `4-done` or `5-rejected`. Read at most **30** of them:
-   - Count first: `board.mjs list --status new,planned --size <levels> [--area <areas>] --count` (without levels, `--size quick,easy,medium,hard`, plus `moonshot` for `plan`). If there are none, say so (and which levels have items: `--count` without `--size`) and stop.
-   - **More than 30 on an area board, with no area given:** choose the area to work on yourself, don't ask the user. Weigh the per-area counts, the work in flight (prefer areas nothing in flight touches) and recent work worth building on; take a second area only if one alone has too few candidates. Add it as `--area` from here on, and name it in the brief with a few words on why.
-   - **Still more than 30:** add `--oldest 30`, so you read the 30 oldest.
+1. **Candidates** are the items in `2-planned` and `1-new` with a matching size, priority (and area). Never pick from `3-in-progress`, `4-done` or `5-rejected`. Read at most **30** of them:
+   - Count first: `board.mjs list --status new,planned --size <sizes> [--priority <priorities>] [--area <areas>] --count` (without sizes, `--size quick,easy,medium,hard`, plus `moonshot` for `plan`). If there are none, say so (and which levels have items: `--count` without `--size`) and stop.
+   - **More than 30 on an area board, with no area given:** choose the area to work on yourself, don't ask the user. Weigh where the critical and high items are, the per-area counts, the work in flight (prefer areas nothing in flight touches) and recent work worth building on; take a second area only if one alone has too few candidates. Add it as `--area` from here on, and name it in the brief with a few words on why.
+   - **Still more than 30:** add `--top 30`, so you read the 30 highest-priority ones, oldest first within a priority.
    - Then read them: the same command with `--detail` instead of `--count`.
 2. **Shortlist** from that output alone (summary, where/also, last log line): don't open candidates' files to shortlist. Then read the shortlisted files in full, a handful at most.
 3. Weigh each shortlisted item against the work in flight (its `where`, `also` and approach against the files and parts of the code each piece touches):
    - **duplicate**: work in flight already does it, or most of it. Don't pick it; mention which session or branch has it.
    - **collision**: it changes the same files or the same part of the code as work in flight. Prefer another candidate; if it's still clearly the best, pick it and flag the overlap.
    - **dependency**: it builds on, or would be reshaped by, work in flight that hasn't landed on the base. Pass over it until that lands; if it's still clearly the best, pick it and flag that it would be built without that work.
-4. Pick **one item, or a few that belong together**. Several items are only worth picking together when at least one of these holds:
-   - **all very easy**: a handful of quick or easy items, each a small, low-risk change, that one session can knock out in a row;
-   - **they parallelize**: independent items touching separate parts of the code, which separate workers can build at once without stepping on each other (on an area board, items homed in different areas with no overlapping `also` usually qualify);
-   - **they're related**: same feature, screen or subsystem, or one builds on another, so building them together saves work or makes for a coherent change.
 
-   Otherwise pick one. Rank by **impact**: how much it changes for the user, or how much other work it unblocks or builds on. Size is not a reason to pick an item: weigh effort only between items of similar impact, and then prefer `2-planned` items (already thought through). Without levels, a quick item comes in only when it is the highest-impact candidate, or bundled with others (the first reason above); the user who wants quick wins asks for them with `pick qw`. With levels, the user already chose the size: rank within it the same way. Pass over items whose latest log line is a deferral, or that clash with work in flight (step 3), unless nothing else fits. Don't pad the pick to make it look bigger.
+   A `critical` item is never passed over for a collision or a dependency: pick it and flag the clash. Only a duplicate drops it.
+4. Pick a **main item**, then any **companions** that belong with it.
 
-   **For `plan`**, pick what most needs defining: `1-new` items first, then vague ones (a thin summary, open questions in `## Approach`), items too big for one build (several features in one, hard or moonshot) and items that overlap (candidates to merge). A `2-planned` item comes in as a merge partner, or when its decisions no longer match the code. Several items go together only when they're related (the third reason above).
+   **The main item** is the top candidate by **priority**, then **impact**: how much it changes for the user, or how much other work it unblocks or builds on. Size is not a reason to pick an item: weigh effort only between items of similar impact, and then prefer `2-planned` items (already thought through). Pass over items whose latest log line is a deferral (unless it was kept critical) or that clash with work in flight (step 3), unless nothing else fits. A `low` item is the main item only when nothing of higher priority fits; say so in the brief. Without levels, a quick item is the main item only when it ranks highest; the user who wants quick wins asks for them with `pick qw`. With levels or priorities, the user already chose: rank within them the same way.
+
+   **Companions** join only for one of these reasons; otherwise the main item goes alone. Don't pad the pick to make it look bigger.
+   - **related**, at any priority, `low` included: same feature, screen, subsystem or files as the main item, or it builds on it (or the main item on it), so building them together saves work or makes one coherent change;
+   - **parallel**, at the main item's priority only: independent items in separate parts of the code that separate workers can build at once without stepping on each other (on an area board, items homed in different areas with no overlapping `also` usually qualify);
+   - **all very easy**: a handful of quick or easy, low-risk items that one session can knock out in a row with the main item; a `low` one only if it's also related.
+
+   **For `plan`**, pick what most needs defining: `1-new` items first, then vague ones (a thin summary, open questions in `## Approach`), items too big for one build (several features in one, hard or moonshot) and items that overlap (candidates to merge), higher priority first among equals. A `2-planned` item comes in as a merge partner, or when its decisions no longer match the code. Several items go together only when they're related.
 5. **Check the pick isn't built already**, in the code, for the picked items only. One that is built drops out of the pick (mention it so the user can mark it done); replace it from the shortlist if the pick needs it.
 
 For `pick`, how the pick gets built (inline or with `conduct`) isn't decided here: the user chooses it once the plan exists (**Choose the route**).
@@ -60,19 +64,19 @@ Before any question, brief the user on what you picked, so they know what each i
 
 One block per item:
 
-- a bold heading line: `#num Title` · size (· area on an area board);
+- a bold heading line: `#num Title` · size · priority (· area on an area board);
 - then 2–4 plain sentences: what exists today, the problem and who hits it, the likely change, and what it touches. Take it from the item's file (`## Context`, `## Approach`, any earlier `## Decisions`), refreshed by what you just checked in the code.
 
 Write for someone who hasn't read the file: no frontmatter field names, no internal names or ids without saying what they are, file paths only where they help locate the change. No tables and no one-row-per-item lists; a blank line between items. For example:
 
 ```
-**#12 Undo for tile deletes** · easy
+**#12 Undo for tile deletes** · easy · high
 Deleting a tile in the editor is permanent today, so a misclick loses work with no way back. The editor already keeps a history stack for moves (`editor/history.ts`); the plan is to record deletes there too. Touches the delete handler and the history stack.
 ```
 
 When a picked item clashes with work in flight (step 3), end its block with one sentence naming that work (the session's title or the branch) and whether it's a collision or a dependency. For `plan`, end a block with the reshaping you'd propose, if any (merge with #19, split into an editor part and an export part, resize to hard).
 
-After the items, one line on why they go together (only when there are several). If work in flight made you pass over strong candidates, add one line naming them and what they wait on (`#7 and #19 skipped: the "settings rework" session is changing the same screen`). Don't announce a route: it's chosen after planning (`pick` only). The user may swap items at any point; whether each item stays in is settled in the triage below.
+After the items, one line on why they go together (only when there are several): which is the main item and why each companion joins it (`#31 rides along: same history stack`). If work in flight made you pass over strong candidates, add one line naming them and what they wait on (`#7 and #19 skipped: the "settings rework" session is changing the same screen`). Don't announce a route: it's chosen after planning (`pick` only). The user may swap items at any point; whether each item stays in is settled in the triage below.
 
 ### Plan
 
@@ -80,10 +84,10 @@ Only once the brief is written: run the **`grilling` skill** on the pick, starti
 
 **Open with triage, one item at a time.** First check that the brief from **Brief the pick** is in your message text, one block per item. If it isn't, write it now, before the first question. Once it's written, don't repeat it in the questions: name the item and its gist in a few words so each question stands on its own. Decide together:
 - **keep**, and its scope: what's in, what's out, what "done" looks like;
-- **defer**: it stays on the board where it is, with a log line `<date> · deferred · picked, not now: <reason>`;
+- **defer**: it stays on the board where it is, with a log line `<date> · deferred · picked, not now: <reason>`, lowered to `low` if the user says so. Deferring a `critical` item asks one short question: keep it critical (the next pick takes it again) or lower it to `high`;
 - **reject**: it moves to `5-rejected` with the user's reason in its log line (section 9);
 - **merge** it with other items, or **split** it (section 9): proposed in the brief or raised by the user. The resulting items are triaged in its place;
-- **reshape** it: a new title, summary, size or area.
+- **reshape** it: a new title, summary, size, priority or area.
 
 After triage, if nothing is left, say so and offer to pick again; the next pick skips the items deferred in this one.
 

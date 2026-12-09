@@ -120,6 +120,7 @@ num: 12
 title: Undo for tile delete
 tag: Improve
 size: easy
+priority: normal
 scope: tile editor
 also: []
 created: 2026-11-16
@@ -157,6 +158,7 @@ Make deleting tiles undoable; today `TileEditor.delete_selected()` is destructiv
 | `title` | short title (quote it if it contains `:` or starts with a special character) |
 | `tag` | `Feature` \| `Improve` \| `UX` \| `General` |
 | `size` | `quick` \| `easy` \| `medium` \| `hard` \| `moonshot` |
+| `priority` | `critical` \| `high` \| `normal` \| `low` (`SKILL.md` section 0, **Priorities**) |
 | `scope` | where the item came from: the area of the brainstorm that proposed it (`""` = whole project), `"manual"` for `add`, `"cleanup"` for deferred work filed by the `cleanup` skill |
 | `also` | area boards only: other areas the item needs changes in (empty list if none) |
 | `created`, `updated` | dates (`YYYY-MM-DD`) |
@@ -166,4 +168,4 @@ Make deleting tiles undoable; today `TileEditor.delete_selected()` is destructiv
 The point of a file per item is that it **carries its full context**: someone, or another agent (for example a `conduct` worker), should be able to pick the item up later from the file alone, without redoing your research. So write down what you learned while reading the code: concrete paths, function names, the current behavior, the constraints you noticed. Keep it tight: bullets and short paragraphs, not an essay. The first paragraph is the one-or-two-sentence summary that the chat output and board listings use (`board.mjs` shows it), so make it stand on its own.
 
 - **Moonshots** replace `## Context` and `## Approach` with a single `## The dream`: what it would be like, with no implementation talk.
-- **The file grows with the item.** Decisions from a `grilling` session go in a `## Decisions` section; anything learned while building it goes under `## Context` or `## Approach`; every status or area change gets a `## Log` line (`date · status · note`, or `date · moved · <from> → <to>: <why>`), and so does every merge and split (`SKILL.md` section 9). A rejection's log line holds the reason. Bump `updated` on every change.
+- **The file grows with the item.** Decisions from a `grilling` session go in a `## Decisions` section; anything learned while building it goes under `## Context` or `## Approach`; every status, priority or area change gets a `## Log` line (`date · status · note`, or `date · moved · <from> → <to>: <why>`), and so does every merge and split (`SKILL.md` section 9). A rejection's log line holds the reason. Bump `updated` on every change.

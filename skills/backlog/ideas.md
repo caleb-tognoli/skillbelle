@@ -40,7 +40,7 @@ What makes an idea good:
 
 ## 5. Brainstorm: rate difficulty
 
-Size each idea (section 0, **Sizes**). Every draft gets a verdict from the user (section 7), so keep the list short and strong: about 10–12 drafts in all for a whole project or one area, 5–8 for a narrow feature, spread over the buckets by merit rather than evenly. Quality over count: drop weak ideas rather than padding a bucket, and an empty bucket is better than filler. A mature board will naturally yield fewer new ideas per run. That's fine.
+Size each idea (section 0, **Sizes**) and give it a priority (section 0, **Priorities**): `normal` unless the evidence says `critical` or `low`. Every draft gets a verdict from the user (section 7), so keep the list short and strong: about 10–12 drafts in all for a whole project or one area, 5–8 for a narrow feature, spread over the buckets by merit rather than evenly. Quality over count: drop weak ideas rather than padding a bucket, and an empty bucket is better than filler. A mature board will naturally yield fewer new ideas per run. That's fine.
 
 ## 6. Brainstorm: show the draft
 
@@ -48,7 +48,7 @@ Nothing goes on the board until the user approves it: the draft lives only in th
 
 ### Fan-out
 
-When a brainstorm covers two or more whole areas, run one helper agent per area in parallel if your environment has them. Give each one: the repo path, its area's name and paths, the area README (if the area has a folder yet), the full files of its area's items, the titles and size of every other item on the board with the reasons of rejected ones (paste the `board.mjs list` output, don't make it re-read the board), and sections 3–5 of this file plus `SKILL.md` section 0 **Sizes** as its instructions, with a budget of about 6–8 ideas. It reads its area, brainstorms and **returns its ideas only**, each with title, tag, size, one-or-two-sentence summary, context, approach, `where` and `also`; it writes nothing to the board.
+When a brainstorm covers two or more whole areas, run one helper agent per area in parallel if your environment has them. Give each one: the repo path, its area's name and paths, the area README (if the area has a folder yet), the full files of its area's items, the titles and size of every other item on the board with the reasons of rejected ones (paste the `board.mjs list` output, don't make it re-read the board), and sections 3–5 of this file plus `SKILL.md` section 0 **Sizes** and **Priorities** as its instructions, with a budget of about 6–8 ideas. It reads its area, brainstorms and **returns its ideas only**, each with title, tag, size, priority, one-or-two-sentence summary, context, approach, `where` and `also`; it writes nothing to the board.
 
 You then de-duplicate across the returned lists (two areas often propose the same cross-cutting idea: keep one, homed by section 0 **Areas**), check each survivor against the board once more, and show them as one draft. Without helper agents, brainstorm the chosen areas one after another in this session, and say that later areas got less depth.
 
@@ -80,7 +80,7 @@ k. **<Short title>** `Feature`: <The dream, in a sentence or two. No implementat
 l. **#7 <its title>**: <What you'd add to it and why.>
 ```
 
-- Tag each item with one of `Feature`, `Improve`, `UX`, `General`. When the run covered several areas, add the home area after the tag: `` `UX` · core-chat: ``.
+- Tag each item with one of `Feature`, `Improve`, `UX`, `General`. Add its priority after the tag when it isn't `normal` (`` `General` · critical: ``), and say why in its sentence. When the run covered several areas, add the home area last: `` `UX` · low · core-chat: ``.
 - Keep each item to one or two sentences; the full context goes in its file when it's filed.
 - For non-moonshot items, point at the file(s) or area where the work would happen when it helps.
 - Leave out empty sections.
@@ -93,10 +93,10 @@ Right after the draft list, ask one opening question (with your multiple-choice 
 
 ### One verdict per draft
 
-Go through the drafts in list order, a **verdict question** per draft: should it go on the board? Its options are **Approve**, **Reject** and **Discuss**, with your honest verdict first and marked recommended. The question stands on its own: the letter, title, size and tag, then the pitch and why it matters in a sentence or two (`c. Undo for tile delete (easy, Improve): delete_selected() is destructive, so a misclick loses work. File it?`). With a short-label field, use the letter and a word or two (`c · Undo`).
+Go through the drafts in list order, a **verdict question** per draft: should it go on the board? Its options are **Approve** (at its proposed priority), **Approve as <priority>** (the one level up or down you'd more likely consider), **Reject** and **Discuss**, with your honest verdict first and marked recommended. The question stands on its own: the letter, title, size, priority and tag, then the pitch and why it matters in a sentence or two (`c. Undo for tile delete (easy, normal, Improve): delete_selected() is destructive, so a misclick loses work. File it?`). With a short-label field, use the letter and a word or two (`c · Undo`).
 
 - **Bundle up to four** verdict questions per call: they're independent, as grilling's bundling rule requires. Without a multiple-choice tool, list up to four drafts with your verdict on each and let the user answer in one line (`a yes, b no, c discuss`).
-- **Free text is the real answer**: "approve, but make it medium", "reject, we're moving off that library" or "fold it into #7" are applied as said (folding in makes it an addition to #7).
+- **Free text is the real answer**: "approve, but make it medium", "approve, critical", "reject, we're moving off that library" or "fold it into #7" are applied as said (folding in makes it an addition to #7).
 - **File each answered draft as soon as its bundle comes back** (below), before the next question, so nothing decided is lost if the session ends. Then take any Discuss drafts from that bundle, one at a time, then the next bundle.
 
 ### Discuss
@@ -109,7 +109,7 @@ Read `format.md` before filing the first one.
 
 - **No board yet:** create it (`format.md`, **Create the board**) with the first filed item, approved or rejected.
 - Each filed item takes the number from `board.mjs next` at the moment it's filed, in the item format from `format.md`, with `scope` set to the area or feature (`""` for the whole project). On an area board it goes in its home area (section 0, **Areas**) with `also` filled in, creating the area's folder and `README.md` if it has none yet.
-- **Approved** → `1-new/`, log line `<date> · new · proposed by a brainstorm (scope: <area or "whole project">), approved by the user`. Decisions from a discussion go in its `## Decisions`, one line each.
+- **Approved** → `1-new/` with its approved `priority`, log line `<date> · new · proposed by a brainstorm (scope: <area or "whole project">), approved by the user` (plus `, priority <priority> set by the user` when they chose one other than proposed). Decisions from a discussion go in its `## Decisions`, one line each.
 - **Rejected** → `5-rejected/`, the full file all the same, so future brainstorms know what was turned down and why, with one log line `<date> · rejected · proposed by a brainstorm (scope: <…>), rejected by the user: <their reason>`. If they gave no reason, end it at `rejected by the user` and don't ask for one: the review already asks enough questions.
 - **Additions:** approved → write it into that item's file (under `## Context` or `## Approach`), with the log line `<date> · <its status> · added from a brainstorm` and `updated` bumped. Rejected → nothing is written.
 
@@ -117,9 +117,13 @@ Read `format.md` before filing the first one.
 
 Once every draft has a verdict, review the items approved in this run together, as grilling's closing review would: two new items that overlap, or a new item that overlaps an open item on the board. Raise each as one question, recommending a merge (`SKILL.md` section 9) or keeping them apart. Skip this when nothing approved comes close to another item.
 
+### Critical items
+
+Then, for each item approved as `critical` in this run, ask one question: **Fix it now** (recommended) or **Leave it for the next pick**. Fix it now runs `pick` on that item from **Brief the pick** (`pick.md`), right after this brainstorm's output.
+
 ### Output
 
-End with one line per filed item, approved first, in bucket order (`#41 Export map as PNG · Feature · easy → New`, plus `· core-chat` on an area board; `#44 Dark mode for exports → Rejected`; `#7 ← addition`), then:
+End with one line per filed item, approved first, in bucket order (`#41 Export map as PNG · Feature · easy · normal → New`, plus `· core-chat` on an area board; `#44 Dark mode for exports → Rejected`; `#7 ← addition`), then:
 
 - Any open item that looked built, again (`#7 looks done already`), so the user can `done` it.
 - On an area board, the area that should come next by the ranking in section 3, in one line (`Next stalest: generator (never brainstormed)`).

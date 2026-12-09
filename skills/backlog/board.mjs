@@ -6,12 +6,14 @@
 //   where                        the board's folder, project and layout (exit 3 if there's no board yet)
 //   summary [<area>]             what "show the board" prints, plus the area check's findings
 //   list [filters] [--detail]    one line per item; filters: --status new,planned,in-progress,done,rejected,open,all
-//                                (default open), --size quick,easy,... (qw, quick wins, moonshots ok), --area a,b
+//                                (default open), --size quick,easy,... (qw, quick wins, moonshots ok),
+//                                --priority critical,high,normal,low, --area a,b
 //                                (items homed there; add --also to include items that list
 //                                the area in `also`); --detail adds each item's
-//                                summary, where/also and last log line; --oldest N keeps
-//                                the N oldest by created date; --count prints only counts
-//                                (by status, and by area on an area board)
+//                                summary, where/also and last log line; --top N keeps the N
+//                                highest-priority items, oldest first within a priority;
+//                                --count prints only counts (by status and priority, and by
+//                                area on an area board)
 //   find <N>...                  path, status and area of items by number
 //   next                         the next free item number
 //   check                        the area check (SKILL.md section 11): split/merge offers, uncovered code
@@ -29,6 +31,7 @@ const SHORT = { '1-new': 'new', '2-planned': 'planned', '3-in-progress': 'in-pro
 const OPEN = ['1-new', '2-planned', '3-in-progress'];
 const SIZES = ['quick', 'easy', 'medium', 'hard', 'moonshot'];
 const SIZE_ALIASES = { qw: 'quick', quickwin: 'quick', quickwins: 'quick', 'quick wins': 'quick', 'quick win': 'quick', quicks: 'quick', moonshots: 'moonshot', easys: 'easy', mediums: 'medium', hards: 'hard' };
+const PRIORITIES = ['critical', 'high', 'normal', 'low'];
 const SPLIT_ITEMS = 60, OFFER_DAYS = 30, RECENT_DAYS = 14;
 
 // ---------- args ----------
@@ -125,6 +128,11 @@ function findBoard() {
 }
 
 // ---------- read the board ----------
+// A missing or unknown priority is read from where the item came from: `add` → high, anything else → normal.
+const priorityOf = fm => {
+    const p = String(fm.priority || '').toLowerCase().trim();
+    return PRIORITIES.includes(p) ? p : String(fm.scope || '').toLowerCase() === 'manual' ? 'high' : 'normal';
+};
 function readItem(file, status, area) {
     const text = readFileSync(file, 'utf8');
     const { fm, body } = parseDoc(text);
@@ -138,7 +146,7 @@ function readItem(file, status, area) {
     const lastLog = lines(log).map(l => l.trim()).filter(l => l.startsWith('- ')).pop()?.slice(2) ?? '';
     return {
         num, title, status, area, file, summary, lastLog,
-        size: String(fm.size || '').toLowerCase(), tag: String(fm.tag || ''),
+        size: String(fm.size || '').toLowerCase(), tag: String(fm.tag || ''), priority: priorityOf(fm),
         updated: String(fm.updated || ''), created: String(fm.created || ''),
         where: asList(fm.where), also: asList(fm.also), ref: String(fm.ref || ''),
     };
@@ -166,7 +174,7 @@ function readBoard(dir) {
 // ---------- output ----------
 const statusOrder = s => STATUSES.indexOf(s);
 const line = (it, b) => {
-    const parts = [`#${it.num}`, SHORT[it.status], it.size || '?', it.tag || '?'];
+    const parts = [`#${it.num}`, SHORT[it.status], it.priority, it.size || '?', it.tag || '?'];
     if (b.layout === 'areas') parts.push(it.area);
     return `${parts.join(' · ')} · ${it.title}`;
 };
@@ -193,7 +201,8 @@ function statusFilter(v) {
     });
 }
 const byNum = (a, b) => a.num - b.num;
-const sorted = items => [...items].sort((a, b) => statusOrder(a.status) - statusOrder(b.status) || a.num - b.num);
+const byPriority = (a, b) => PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority);
+const sorted = items => [...items].sort((a, b) => statusOrder(a.status) - statusOrder(b.status) || byPriority(a, b) || a.num - b.num);
 
 // ---------- area check ----------
 const IGNORE = /(^|\/)(node_modules|vendor|dist|build|bin|obj|out|target|\.git)\//;
@@ -360,19 +369,23 @@ switch (cmd) {
     case 'list': {
         const st = statusFilter(opts.status);
         const sizes = opts.size ? opts.size.split(',').map(s => sizeOf(s) ?? die(`unknown size "${s}"; use ${SIZES.join(', ')} or qw`)) : null;
+        const prios = opts.priority ? opts.priority.split(',').map(s => {
+            const p = s.toLowerCase().trim();
+            return PRIORITIES.includes(p) ? p : die(`unknown priority "${s}"; use ${PRIORITIES.join(', ')}`);
+        }) : null;
         const areas = opts.area ? opts.area.split(',').map(s => s.trim()) : null;
         if (areas) for (const a of areas) if (!areaNames.includes(a) && !b.items.some(i => i.area === a)) die(`no area "${a}"; areas: ${areaNames.join(', ')}`);
-        let items = sorted(b.items.filter(i => st.includes(i.status) && (!sizes || sizes.includes(i.size)) && (!areas || areas.includes(i.area) || (opts.also && i.also.some(x => areas.includes(x))))));
+        let items = sorted(b.items.filter(i => st.includes(i.status) && (!sizes || sizes.includes(i.size)) && (!prios || prios.includes(i.priority)) && (!areas || areas.includes(i.area) || (opts.also && i.also.some(x => areas.includes(x))))));
         if (opts.count) {
             const tally = key => Object.entries(items.reduce((m, i) => (m[key(i)] = (m[key(i)] ?? 0) + 1, m), {})).sort((x, y) => y[1] - x[1]).map(([k, n]) => `${k} ${n}`).join(', ');
-            console.log(`${items.length} item(s)${items.length ? `; by status: ${tally(i => SHORT[i.status])}` : ''}`);
+            console.log(`${items.length} item(s)${items.length ? `; by status: ${tally(i => SHORT[i.status])}; by priority: ${tally(i => i.priority)}` : ''}`);
             if (b.layout === 'areas' && items.length) console.log(`by area: ${tally(i => i.area)}`);
             break;
         }
-        const total = items.length, oldest = opts.oldest ? Number(opts.oldest) : 0;
-        if (opts.oldest && !(oldest > 0)) die(`--oldest needs a positive number, got "${opts.oldest}"`);
-        if (oldest && total > oldest) items = sorted([...items].sort((x, y) => (x.created || '9999').localeCompare(y.created || '9999') || byNum(x, y)).slice(0, oldest));
-        console.log(`${items.length < total ? `${items.length} of ${total} item(s), the oldest by created date` : `${total} item(s)`}${b.layout === 'areas' ? ' (#num · status · size · tag · area · title)' : ' (#num · status · size · tag · title)'}`);
+        const total = items.length, top = opts.top ? Number(opts.top) : 0;
+        if (opts.top && !(top > 0)) die(`--top needs a positive number, got "${opts.top}"`);
+        if (top && total > top) items = sorted([...items].sort((x, y) => byPriority(x, y) || (x.created || '9999').localeCompare(y.created || '9999') || byNum(x, y)).slice(0, top));
+        console.log(`${items.length < total ? `${items.length} of ${total} item(s), highest priority first, then oldest` : `${total} item(s)`}${b.layout === 'areas' ? ' (#num · status · priority · size · tag · area · title)' : ' (#num · status · priority · size · tag · title)'}`);
         print(items, b, opts.detail);
         break;
     }
@@ -394,13 +407,15 @@ switch (cmd) {
             }
         } else console.log(`last brainstorm: ${b.readme.last_run || 'never'}${b.readme.last_scope ? ` (${b.readme.last_scope})` : ''}`);
         console.log(`\ncounts: ${counts(scope)}`);
+        const crit = sorted(scope.filter(i => OPEN.includes(i.status) && i.priority === 'critical'));
+        if (crit.length) { console.log('\nCRITICAL (open):'); print(crit, b); }
         for (const s of ['3-in-progress', '2-planned']) {
-            const its = scope.filter(i => i.status === s).sort(byNum);
+            const its = scope.filter(i => i.status === s && i.priority !== 'critical').sort((x, y) => byPriority(x, y) || byNum(x, y));
             console.log(`\n${SHORT[s]}:${its.length ? '' : ' none'}`);
             print(its, b);
         }
-        const newest = scope.filter(i => i.status === '1-new').sort((x, y) => y.num - x.num).slice(0, area ? 10 : 5);
-        console.log(`\nnewest new:${newest.length ? '' : ' none'}`);
+        const newest = scope.filter(i => i.status === '1-new' && i.priority !== 'critical').sort((x, y) => byPriority(x, y) || y.num - x.num).slice(0, area ? 10 : 5);
+        console.log(`\ntop new (highest priority, then newest):${newest.length ? '' : ' none'}`);
         print(newest, b);
         if (area) {
             const also = sorted(b.items.filter(i => i.area !== area && OPEN.includes(i.status) && i.also.includes(area)));

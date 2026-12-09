@@ -5,7 +5,7 @@ description: Project backlog kept as one markdown file per item in the skillbell
 
 # backlog — a project's backlog, kept on a board
 
-Keep a grounded, prioritized backlog for the current project on its **board**: a folder that remembers every item ever added, one markdown file per item, filed under its status. Items come from brainstorms (`ideas`), from the user (`add`) and from other skills (`cleanup` files deferred work here and brings the items its session worked on up to date). The board lives outside the project, so it never touches the repo. Every mode except `pick` is read-only for the codebase: read code, don't change it.
+Keep a grounded, prioritized backlog for the current project on its **board**: a folder that remembers every item ever added, one markdown file per item, filed under its status. Items come from brainstorms (`ideas`), from the user (`add`) and from other skills (`cleanup` files deferred work here and brings the items its session worked on up to date). The board lives outside the project, so it never touches the repo. Every mode except `pick` is read-only for the codebase: read code, don't change it (a brainstorm may offer to fix a critical item, `ideas.md` section 7).
 
 A small project has a **flat board**: one set of status folders. A monorepo gets an **area board**: one folder per area of the code, each with its own status folders, so a brainstorm can read its area in depth and no mode has to load the whole board (section 0, **Areas**). The skill decides this itself (section 11).
 
@@ -15,16 +15,17 @@ Decide the mode from the first word after the skill name:
 | --- | --- |
 | *(nothing)*, `board`, `list`, `status` | **Show the board** (section 1) |
 | `<area name>`, `board <area>` | **Show an area** (section 1), area boards only |
-| `<levels>…`, `board <levels>…` | **Show by level** (section 1): only items of those sizes (`backlog qw`, `backlog easy medium`); on an area board an area name may follow (`backlog easy core-chat`) |
+| `<levels>…`, `board <levels>…` | **Show by level** (section 1): only items of those sizes or priorities (`backlog qw`, `backlog easy medium`, `backlog critical`); on an area board an area name may follow (`backlog easy core-chat`) |
 | `show N` | **Show an item** (section 2) |
 | `ideas [<area>]`, `ideas all` | **Brainstorm** (sections 3–7, in `ideas.md`): drafts new items for the whole project, for the feature/screen/area described after `ideas`, or for every area (`all`, area boards only), then reviews them with the user one by one and files only what they approve (rejected ones too, with the reason) |
 | `add <description>` | **Add an item** (section 8) |
 | `move N… <status>`, `move N… <area>`, `start N…`, `done N… [ref]`, `reject N… [reason]`, `reopen N…` | **Change status or area** (section 9) |
+| `prio N… <priority>`, `priority N… <priority>` | **Set priority** (section 9): `critical`, `high`, `normal` or `low` |
 | `merge N M…`, `split N [<how>]` | **Merge or split items** (section 9) |
-| `pick [<levels>…] [<areas>…]` | **Pick and build** (section 10, in `pick.md`): you choose what to build next (steering clear of what other active sessions are building), plan it with the user and build it. `<levels>` is optional, one or more sizes (`pick easy`, `pick easy hard`); on an area board `<areas>` optionally narrows it (`pick easy core-chat`) |
+| `pick [<levels>…] [<areas>…]` | **Pick and build** (section 10, in `pick.md`): you choose what to build next (steering clear of what other active sessions are building), plan it with the user and build it. `<levels>` is optional, one or more sizes or priorities (`pick easy`, `pick easy hard`, `pick high`); on an area board `<areas>` optionally narrows it (`pick easy core-chat`) |
 | `plan [<levels>…] [<areas>…]`, `plan N…` | **Pick and plan** (section 10, in `pick.md`): like `pick`, but it only defines features and scope with the user, merging, splitting and reshaping items on the way, and builds nothing. `plan N…` plans those items |
 
-Anything else is plain language: map it to the closest command ("what should I build next" → `pick`, "let's scope out the export items" → `plan`, "fold 4 into 7" → `merge 7 4`, "ideas for the settings screen" → `ideas settings screen`, "put X on the backlog" → `add X`, "we finished 3" → `done 3`, "what quick wins are there" → `qw`). **A brainstorm only ever starts from `ideas`** (or a request that plainly asks for ideas): a bare area or feature name is never a brainstorm. On an area board a bare area name shows that area; on a flat board, or for a name that isn't an area, say there's no such area and point at `ideas <name>`. If it's genuinely ambiguous, list the commands above in a few lines and ask which one the user means.
+Anything else is plain language: map it to the closest command ("what should I build next" → `pick`, "let's scope out the export items" → `plan`, "fold 4 into 7" → `merge 7 4`, "ideas for the settings screen" → `ideas settings screen`, "put X on the backlog" → `add X`, "we finished 3" → `done 3`, "what quick wins are there" → `qw`, "make 4 low" → `prio 4 low`). **A brainstorm only ever starts from `ideas`** (or a request that plainly asks for ideas): a bare area or feature name is never a brainstorm. On an area board a bare area name shows that area; on a flat board, or for a name that isn't an area, say there's no such area and point at `ideas <name>`. If it's genuinely ambiguous, list the commands above in a few lines and ask which one the user means.
 
 Numbers always mean an item's `num`, which stays the same for an item forever.
 
@@ -43,13 +44,14 @@ Some parts live in files beside this one, so the everyday modes don't load them.
 node "<skill>/board.mjs" <command>
   where                       the board's folder, layout, areas and counts (exit code 3 if there's no board yet)
   summary [<area>]            the board view of section 1, plus the area check (section 11)
-  list [filters] [--detail]   one line per item: #num · status · size · tag · (area ·) title
+  list [filters] [--detail]   one line per item: #num · status · priority · size · tag · (area ·) title
                               --status new,planned,in-progress,done,rejected | open (default) | all
                               --size quick,easy,medium,hard,moonshot (qw and bucket names work)
+                              --priority critical,high,normal,low
                               --area <a,b> (also matches items that list the area in `also`)
                               --detail adds each item's summary, where/also and last log line
-                              --oldest <N> keeps only the N oldest matches (by created date)
-                              --count prints only the counts: by status, and by area on an area board
+                              --top <N> keeps only the N highest-priority matches, oldest first within a priority
+                              --count prints only the counts: by status and priority, and by area on an area board
   find <N>...                 each item's line and file path
   next                        the next free item number
   check                       the area check alone (section 11)
@@ -99,15 +101,32 @@ Place each item (except moonshots) by the effort it would take *in this codebase
 - **Hard** (`hard`): a week or more; architectural change, new subsystem, tricky algorithms, migrations or external services.
 - **Moonshots** (`moonshot`): the "wouldn't it be amazing if…" ideas. Ignore feasibility, cost and implementation completely; the point is to inspire, so be bold and don't hedge or explain how it could be built.
 
-**Levels.** Commands that take `<levels>` (show by level, `pick`, `plan`) mean these sizes: `quick`, `easy`, `medium`, `hard` or `moonshot`, also accepting `qw` and the bucket names and plurals (`quick wins`, `quickwins`, `moonshots`). A level word is always a level, never an area name.
+**Levels.** Commands that take `<levels>` (show by level, `pick`, `plan`) mean these sizes: `quick`, `easy`, `medium`, `hard` or `moonshot`, also accepting `qw` and the bucket names and plurals (`quick wins`, `quickwins`, `moonshots`). They take priorities too (below), alone or mixed with sizes (`pick easy high`): an item must match one of the sizes and one of the priorities given. A level or priority word is always that, never an area name.
+
+### Priorities
+
+Every item has a `priority`; `pick` ranks by it before impact (`pick.md`):
+
+- **`critical`**: a fix or something very important: `pick` takes it ahead of everything else its filters allow.
+- **`high`**: what the user asked for; the default for `add`.
+- **`normal`**: the default for brainstorms and `cleanup`.
+- **`low`**: nice to have; mostly picked as a companion to related work.
+
+Who sets it:
+
+- **The user**, with `prio N… <priority>` (section 9) or by naming one in `add`, a brainstorm verdict or pick's triage. Applied as given, up or down, with the log line `<date> · priority · set to <priority> by the user`. Once the user has set an item's priority, nothing changes it automatically.
+- **Automatically**: a command the user runs that changes an item's content (`add` folding details into it, `plan N`, `reopen`, a reshape in triage) raises it to `high` if it was lower, logged `<date> · priority · raised to high: <command>`. Status-only moves leave it alone. A merge keeps the highest priority of the merged items; split parts inherit it.
+- **The agent**, when it files an item (a brainstorm draft, `cleanup`), by evidence: `critical` only for broken behaviour, data loss, a security hole or a blocker of other work; `low` for nice-to-haves; otherwise the source's default.
+
+An item without a `priority` counts as `high` if its `scope` is `manual`, else `normal` (`board.mjs` reads it that way).
 
 ## 1. Show the board
 
 Show modes read only `board.mjs` output: don't open item files and don't read code for them.
 
-- **Whole board:** `summary`. It gives (per area on an area board) the counts, the in-progress and planned items and the five newest new ones. Present that, end with the board's folder path and one line on the commands (`<area>` on an area board, `ideas`, `add`, `show N`, `pick`, `plan`). Don't list done and rejected items unless asked.
-- **One area** (`backlog <area>`): `summary <area>`: the area's paths and last brainstorm, its counts, in-progress and planned items, its ten newest new items, and open items elsewhere that list it in `also`. End with the area's folder path. An area without a folder yet has no items: give its paths, say it's empty, and point at `ideas <area>` and `add`. If the name isn't an area, the script lists the areas.
-- **By level** (`backlog <levels>…`, optionally with areas): `list --size <levels> [--area <areas>] --detail`. Give the counts per status, then every open matching item grouped by level in bucket order and, within a level, in progress, then planned, then new (`#num`, title, status, plus area on an area board, and its one-line summary). No cap: the filter is the cap. Done and rejected items only if asked (`--status all`). If nothing matches, say so and which levels do have open items. End with the board's (or area's) folder path and one line pointing at `pick <levels>`.
+- **Whole board:** `summary`. It gives (per area on an area board) the counts, any open critical items in their own section first, the in-progress and planned items and the five top new ones (highest priority, then newest), each line with its priority. Present that, end with the board's folder path and one line on the commands (`<area>` on an area board, `ideas`, `add`, `show N`, `pick`, `plan`). Don't list done and rejected items unless asked.
+- **One area** (`backlog <area>`): `summary <area>`: the area's paths and last brainstorm, its counts, its critical, in-progress and planned items, its ten top new items, and open items elsewhere that list it in `also`. End with the area's folder path. An area without a folder yet has no items: give its paths, say it's empty, and point at `ideas <area>` and `add`. If the name isn't an area, the script lists the areas.
+- **By level** (`backlog <levels>…`, optionally with areas): `list --size <sizes> --priority <priorities> [--area <areas>] --detail` (each flag only if given). Give the counts per status, then every open matching item grouped by level in bucket order and, within a level, in progress, then planned, then new (`#num`, title, status, plus area on an area board, and its one-line summary). No cap: the filter is the cap. Done and rejected items only if asked (`--status all`). If nothing matches, say so and which levels do have open items. End with the board's (or area's) folder path and one line pointing at `pick <levels>`.
 
 Whether an open item has been built since is checked by `pick` for what it picks and by brainstorms for their area, not here. Any offer from the area check goes at the end of the output.
 
@@ -122,11 +141,11 @@ Whether an open item has been built since is checked by `pick` for what it picks
 1. Find the code it concerns (search for names, routes, components, scenes or UI strings matching the description, and read those files plus what they touch directly) and read enough to write its context: what exists today, what would change, where. If you can't tell what the description refers to, say what you found and ask.
 2. Check the board, in every area and status (`list --status all`; `--detail` on the few lines that look close). If the item is already built, say so and stop. If it's close to an existing item, show that item and ask whether to add the new details to it (under `## Context` or `## Approach`, with a log line) or file a separate item.
 3. Pick its `tag` and `size` (section 0, **Sizes**). A moonshot only when the user frames it as one.
-4. Create the board if needed (`format.md`), then write the file into `1-new/` (on an area board, in its home area with `also` filled in, creating the area's folder if it has none yet: section 0, **Areas**) with the number from `board.mjs next`, `scope: manual` and the log line `<date> · new · added by the user`. Keep the user's wording in the title and summary where it works; the context and approach are yours.
+4. Create the board if needed (`format.md`), then write the file into `1-new/` (on an area board, in its home area with `also` filled in, creating the area's folder if it has none yet: section 0, **Areas**) with the number from `board.mjs next`, `scope: manual`, `priority: high` (or the one the user named, logged as set by the user: section 0, **Priorities**) and the log line `<date> · new · added by the user`. Keep the user's wording in the title and summary where it works; the context and approach are yours.
 
-Reply in one line (`#41 Export map as PNG · Feature · easy → New`, plus `· core-chat` on an area board), plus the file's path. Items other skills file (for example `cleanup`) follow the same placement.
+Reply in one line (`#41 Export map as PNG · Feature · easy · high → New`, plus `· core-chat` on an area board), plus the file's path. Items other skills file (for example `cleanup`) follow the same placement.
 
-## 9. Change status, merge and split
+## 9. Change status or priority, merge and split
 
 `board.mjs find N…` for the files. If a number isn't on the board, say so. Every change adds a `## Log` line to each item it touches and bumps `updated`.
 
@@ -138,10 +157,12 @@ Reply in one line (`#41 Export map as PNG · Feature · easy → New`, plus `· 
 - To `rejected`: the reason goes in the log line. If no reason was given, ask for one in a single short question. The reason is what stops future brainstorms from re-proposing it.
 - `move N… <area>` (area boards only) → the same status folder in that area (creating the area's folder if it has none yet, `format.md`), with a `moved` log line. Drop the target area from `also` if it was there. If the area isn't in the map, list the areas.
 
+**Priority.** `prio N… <priority>` (or `priority N… <priority>`) sets each item's `priority` to exactly that (`critical`, `high`, `normal`, `low`), on items in any open status, logged as set by the user (section 0, **Priorities**).
+
 **Merge and split** take only `1-new` and `2-planned` items; for any other, say so. Read `format.md` and the items' files in full first: every file you write must still stand on its own.
 
-- `merge N M…` folds M… into N ("merge 4 into 7" keeps 7). Rewrite N to cover them all: title and summary if the scope grew, `where` and `also`, `## Context` and `## Approach` (or `## The dream`), every `## Decisions` entry, and `size` judged again. N stays `2-planned` only if every merged item was planned, otherwise it goes to `1-new`; on an area board, place it again by section 0's rules. Log on N: `<date> · merged · took in #M, #K`. Each M goes to `5-rejected`, its file otherwise untouched, logged `<date> · rejected · merged into #N`.
-- `split N [<how>]` turns one item into several. Without `<how>`, propose the parts (title, size, one line each) in one question and wait for a yes. N keeps its number as the part closest to its title, narrowed to it; the other parts are new items (`board.mjs next`, N's `scope`, placed by section 0's rules) in N's status. Share out N's context, approach and decisions among the parts, and name the siblings in each part's `## Context` (`split from #12, with #44`). Logs: N `<date> · split · narrowed; rest filed as #44, #45`, each new part `<date> · <status> · split from #12`.
+- `merge N M…` folds M… into N ("merge 4 into 7" keeps 7). Rewrite N to cover them all: title and summary if the scope grew, `where` and `also`, `## Context` and `## Approach` (or `## The dream`), every `## Decisions` entry, `size` judged again, and the highest `priority` among them. N stays `2-planned` only if every merged item was planned, otherwise it goes to `1-new`; on an area board, place it again by section 0's rules. Log on N: `<date> · merged · took in #M, #K`. Each M goes to `5-rejected`, its file otherwise untouched, logged `<date> · rejected · merged into #N`.
+- `split N [<how>]` turns one item into several. Without `<how>`, propose the parts (title, size, one line each) in one question and wait for a yes. N keeps its number as the part closest to its title, narrowed to it; the other parts are new items (`board.mjs next`, N's `scope` and `priority`, placed by section 0's rules) in N's status. Share out N's context, approach and decisions among the parts, and name the siblings in each part's `## Context` (`split from #12, with #44`). Logs: N `<date> · split · narrowed; rest filed as #44, #45`, each new part `<date> · <status> · split from #12`.
 - A moonshot isn't narrowed when split: the parts are buildable steps toward it, filed in `1-new` with `toward #40` in their context, and the moonshot gets `<date> · split · steps filed as #44, #45`.
 
 **The same lifecycle applies during normal work in this session**, not only on explicit commands:
@@ -152,7 +173,7 @@ Reply in one line (`#41 Export map as PNG · Feature · easy → New`, plus `· 
 - When the user wants to think items through before building them, run `plan N…` on them (section 10).
 - When a `conduct` run builds backlog items, the conductor follows this lifecycle: `3-in-progress` when a batch's worker starts, `4-done` with the merge commit when it merges.
 
-Reply in one line per change (`#3 Cap history → In progress`, `#4 → merged into #7`, `#12 → split: #12, #44, #45`), plus the board's folder path.
+Reply in one line per change (`#3 Cap history → In progress`, `#5 → critical`, `#4 → merged into #7`, `#12 → split: #12, #44, #45`), plus the board's folder path.
 
 ## 11. Keep the areas current
 
