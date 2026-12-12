@@ -124,6 +124,7 @@ This session's history is the only record of what it learned, and archiving ends
    - open PR → stays in `3-in-progress`, with the PR link in a log line.
    - started but not finished → stays in `3-in-progress`. Write into the file what's done, what's left and where the work is (the kept branch, or that it was discarded): nobody can ask this session later.
    - discarded with nothing landed → back to `1-new`, saying so in a log line.
+   - claimed by a `backlog pick` but never started (still `3-in-progress` from planning, no code written) → back to `2-planned` if its `## Decisions` are written, else `1-new`, saying so in a log line, so the next pick can take it.
    - the user decided against it → `5-rejected`, with their words in the log line.
    - decisions made with the user about it → its `## Decisions` section.
 

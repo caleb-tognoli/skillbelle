@@ -89,11 +89,15 @@ Only once the brief is written: run the **`grilling` skill** on the pick, starti
 - **merge** it with other items, or **split** it (section 9): proposed in the brief or raised by the user. The resulting items are triaged in its place;
 - **reshape** it: a new title, summary, size, priority or area.
 
+**For `pick`, claim each item the moment it's kept**, before grilling it further: move it to `3-in-progress` with the log line `<date> · in progress · picked, planning`. Planning takes a while, and another session's `pick` started meanwhile must see the item as taken (its **Choose** never picks from `3-in-progress`, and `inflight` lists it). Merge or split before claiming, since those take only `1-new` and `2-planned` items; the resulting items are claimed once kept. `plan` claims nothing: it builds nothing.
+
+A claimed item that leaves the pick before it's built is released: back to `2-planned` if its `## Decisions` are written, otherwise to the status it had before the pick, with a log line saying why (`<date> · planned · released: dropped from the pick, <reason>`). That covers an item deferred later in planning, one the user drops when changing the plan, and the whole pick when the user stops before **Build**. A rejected item goes to `5-rejected` as usual.
+
 After triage, if nothing is left, say so and offer to pick again; the next pick skips the items deferred in this one.
 
 **Rename the session** once triage has settled what's kept, when the environment has a tool that renames the current session: sessions often start with a bare `backlog pick` or `backlog plan`, so their automatic title says nothing about the work. Give it a short title, a few words, that says what the kept items are about, as one would name the change: "Undo for tile deletes", "Editor undo and autosave fixes". No item numbers, no "backlog", "pick" or "plan", no project name. Several items get one phrase covering them, not a list of titles. Rename only once; do it again only if the kept items change later. If the user set the current title themselves and declines the new one, leave it.
 
-Then, for `pick`, grill the kept items through, down to an implementation plan: numbered steps, one or more per item, each with acceptance criteria and what's out of scope. The route isn't chosen yet, so plan for both: the same plan is built inline step by step or handed to `conduct`, whose workers plan the details of their own batch with the user later. Write each item's decisions, scope first, into its `## Decisions` section and move it to `2-planned` (section 9).
+Then, for `pick`, grill the kept items through, down to an implementation plan: numbered steps, one or more per item, each with acceptance criteria and what's out of scope. The route isn't chosen yet, so plan for both: the same plan is built inline step by step or handed to `conduct`, whose workers plan the details of their own batch with the user later. Write each item's decisions, scope first, into its `## Decisions` section; the item stays in `3-in-progress`, where triage put it.
 
 **For `plan`**, grill the kept items through features and scope only: what each does for the user, its behaviour and UX, what's in and out, what "done" looks like, how it fits the items around it, and the open questions left for building. No implementation steps, file-level design or batches: `pick` works those out when it builds. Write each item's decisions, scope first, into its `## Decisions` section, update its title, summary and size if the scope moved, and move it to `2-planned`. A moonshot is planned by splitting it (section 9): its parts are what get planned.
 
@@ -102,7 +106,7 @@ Then, for `pick`, grill the kept items through, down to an implementation plan: 
 This question replaces grilling's final shared-understanding question, at the same point (grilling's **When another skill runs it**). Ask it with the multiple-choice tool if there is one, naming the planned items in a few words:
 
 - **Done** (Recommended): the items stay in `2-planned`, ready for a later `pick`.
-- **Build now**: go on as `pick` with these items from its **Plan** stage, without a new brief or triage: grilling adds the implementation plan to the decisions already written, then **Choose the route**.
+- **Build now**: go on as `pick` with these items from its **Plan** stage, without a new brief or triage: claim them first (move to `3-in-progress`, as in **Plan**), then grilling adds the implementation plan to the decisions already written, then **Choose the route**.
 - **Plan more**: run **Choose** again; it skips the items planned or deferred in this run.
 - **Change the plan**: always last. Grill the changes in the same loop, update the items, rerun grilling's closing review, then ask this question again.
 
@@ -125,7 +129,9 @@ Then:
 
 ### Build (`pick`)
 
-Grilling can take a while, so first rerun the work-in-flight check (the session list and `board.mjs inflight`), comparing with what you saw before. If something new now collides with, duplicates or is depended on by the pick, tell the user what and ask whether to build anyway, narrow the scope or wait.
+Grilling can take a while, so first rerun the work-in-flight check (the session list and `board.mjs inflight`), comparing with what you saw before; the pick's own claimed items now show up as in progress there, so leave them out. If something new now collides with, duplicates or is depended on by the pick, tell the user what and ask whether to build anyway, narrow the scope or wait.
 
-- **Inline:** move the items to `3-in-progress` and implement the plan, following the lifecycle in section 9 (on to `4-done` with the commit as `ref` once the work is committed).
-- **With `conduct`:** run the `conduct` skill with the plan from grilling and the items' numbers and file paths, telling it the user chose this route. Skip conduct's own offer to build a plan: this is it. Conduct moves the items through `3-in-progress` and `4-done` itself.
+The items are already in `3-in-progress` (claimed in **Plan**).
+
+- **Inline:** implement the plan, following the lifecycle in section 9 (on to `4-done` with the commit as `ref` once the work is committed).
+- **With `conduct`:** run the `conduct` skill with the plan from grilling and the items' numbers and file paths, telling it the user chose this route and that the items are already in progress. Skip conduct's own offer to build a plan: this is it. Conduct moves the items on to `4-done` itself.

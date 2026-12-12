@@ -170,6 +170,7 @@ Reply in one line (`#41 Export map as PNG · Feature · easy · high → New`, p
 - The checks an item's file names (in `## Approach` or `## Decisions`: tests, samples to bless, visual or screenshot scripts, benchmarks) are part of building it, not suggestions: run each before you call the item built. If one can't run or no longer fits, say so as a gap in your report, with the reason. Never drop one without saying so.
 - When that work is committed (or its PR merged), move them to `4-done` with the commit hash or PR link as `ref`, and note in the file anything about how it was actually built that differs from `## Approach`.
 - If the user says no to an item ("skip 4, we'll never do that"), move it to `5-rejected` with their words in the log line.
+- `pick` claims each item as soon as triage keeps it: `3-in-progress` while it's still being planned, so a second `pick` doesn't take it too; it releases the item if it leaves the pick unbuilt (section 10, **Plan**).
 - When the user wants to think items through before building them, run `plan N…` on them (section 10).
 - When a `conduct` run builds backlog items, the conductor follows this lifecycle: `3-in-progress` when a batch's worker starts, `4-done` with the merge commit when it merges.
 
