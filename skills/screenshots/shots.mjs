@@ -26,7 +26,7 @@ if (!scenarioArg || !outArg) {
     process.exit(2);
 }
 const scenario = await import(pathToFileURL(resolve(scenarioArg)).href);
-const { steps, width = 1400, height = 850, lang } = scenario;
+const { steps, width = 1400, height = 850, lang, lcdText } = scenario;
 const base = baseArg ?? scenario.base ?? process.env.SHOTS_BASE ?? '';
 // JS expression that is true once a `nav` step's page is usable (scenario.ready > SHOTS_READY > load complete).
 const ready = scenario.ready ?? process.env.SHOTS_READY ?? `document.readyState === 'complete'`;
@@ -52,6 +52,9 @@ const EDGE = process.env.SHOTS_BROWSER ?? 'C:/Program Files (x86)/Microsoft/Edge
 const profile = mkdtempSync(join(tmpdir(), `agent-shots-${process.pid}-`));
 const edge = spawn(EDGE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     ...(lang ? [`--lang=${lang}`, `--accept-lang=${lang}`] : ['--lang=en-US', '--accept-lang=en-US']),
+    // Greyscale text unless the scenario asks for ClearType: its red/blue glyph fringes are noise in a
+    // scaled or shared image, and font icons get them while SVG paths don't, so before/after pairs differ.
+    ...(lcdText === true ? [] : ['--disable-lcd-text']),
     '--hide-scrollbars', '--no-first-run', '--no-default-browser-check', '--ignore-certificate-errors',
     `--window-size=${width},${height}`, '--edge-skip-compat-layer-relaunch', 'about:blank'], { stdio: 'ignore' });
 const edgeExited = new Promise(r => edge.once('exit', r));

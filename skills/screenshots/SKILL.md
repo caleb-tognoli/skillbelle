@@ -77,6 +77,7 @@ Run it in the foreground when you can. If you start it in the background, don't 
 export const width = 1400, height = 850;          // viewport (default 1400x850)
 export const lang = 'it-IT';                      // optional: browser UI language + Accept-Language header
 export const base = 'https://127.0.0.1:5001';     // optional: default base URL for `nav`
+export const lcdText = true;                      // optional: ClearType text; by default text is greyscale, so font icons and SVGs compare alike
 export const ready = `!!document.querySelector('.app-shell') && !!window.Blazor`;  // when a `nav` page is usable
 export const steps = [ /* see below */ ];
 ```
