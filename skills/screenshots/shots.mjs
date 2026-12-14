@@ -19,6 +19,8 @@ import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join, basename, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { decodePng, changedBox, gifEncoder, apngEncoder } from './anim.mjs';
+import { ENCODER_PAGE, muxMp4 } from './mp4.mjs';
 
 const [scenarioArg, outArg, baseArg] = process.argv.slice(2);
 if (!scenarioArg || !outArg) {
@@ -114,34 +116,54 @@ try {
     }
     if (!target) throw new Error(`Edge did not expose a page on port ${port}`);
 
-    ws = new WebSocket(target.webSocketDebuggerUrl);
-    await new Promise((res, rej) => { ws.addEventListener('open', res); ws.addEventListener('error', rej); });
-    let id = 0; const pending = new Map();
-    ws.addEventListener('message', e => {
-        const m = JSON.parse(e.data);
-        if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); }
-        // Never let a dialog (alert/confirm/beforeunload) block the run.
-        else if (m.method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: true });
-    });
-    const send = (method, params = {}) => new Promise(r => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
-    const evaluate = async expr => {
-        const m = await send('Runtime.evaluate', { expression: `(async () => { ${expr} })()`, awaitPromise: true, returnByValue: true });
-        if (m.result?.exceptionDetails) throw new Error(JSON.stringify(m.result.exceptionDetails.exception?.description ?? m.result.exceptionDetails));
-        return m.result?.result?.value;
+    // A CDP session on one page: send(method, params) and evaluate(async function body).
+    const connect = async url => {
+        const sock = new WebSocket(url);
+        await new Promise((res, rej) => { sock.addEventListener('open', res); sock.addEventListener('error', rej); });
+        let id = 0; const pending = new Map();
+        sock.addEventListener('message', e => {
+            const m = JSON.parse(e.data);
+            if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); }
+            // Never let a dialog (alert/confirm/beforeunload) block the run.
+            else if (m.method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: true });
+        });
+        const send = (method, params = {}) => new Promise(r => { const i = ++id; pending.set(i, r); sock.send(JSON.stringify({ id: i, method, params })); });
+        const evaluate = async expr => {
+            const m = await send('Runtime.evaluate', { expression: `(async () => { ${expr} })()`, awaitPromise: true, returnByValue: true });
+            if (m.result?.exceptionDetails) throw new Error(JSON.stringify(m.result.exceptionDetails.exception?.description ?? m.result.exceptionDetails));
+            return m.result?.result?.value;
+        };
+        return { sock, send, evaluate };
     };
-    const waitUntil = async (expr, timeout = 10000) => {
+    const main = await connect(target.webSocketDebuggerUrl);
+    const { send, evaluate } = main;
+    ws = main.sock;
+    const waitUntil = async (expr, timeout = 10000, ev = evaluate) => {
         const end = Date.now() + timeout;
-        while (Date.now() < end) { if (await evaluate(`return !!(${expr});`).catch(() => false)) return true; await sleep(150); }
+        while (Date.now() < end) { if (await ev(`return !!(${expr});`).catch(() => false)) return true; await sleep(150); }
         return false;
     };
     const save = async (name, clip) => {
         const m = await send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip } : {}), captureBeyondViewport: false });
         if (!m.result?.data) throw new Error(`screenshot failed: ${name}`);
-        const file = join(outDir, name + '.png');
-        writeFileSync(file, Buffer.from(m.result.data, 'base64'));
+        return keep(name + '.png', Buffer.from(m.result.data, 'base64'));
+    };
+    const keep = (fileName, data) => {
+        const file = join(outDir, fileName);
+        writeFileSync(file, data);
         shots.push(file);
         return file;
     };
+    // A screenshot clip: a selector (the union of every visible match, plus pad) or an {x,y,width,height} rect.
+    const clipOf = async (clip, pad = 8, scale = 1) => typeof clip === 'string'
+        ? await evaluate(`const rs = [...document.querySelectorAll(${JSON.stringify(clip)})].map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
+            if (!rs.length) return null; const p = ${pad};
+            const l = Math.max(0, Math.min(...rs.map(r => r.left)) - p), t = Math.max(0, Math.min(...rs.map(r => r.top)) - p);
+            const rr = Math.min(innerWidth, Math.max(...rs.map(r => r.right)) + p), b = Math.min(innerHeight, Math.max(...rs.map(r => r.bottom)) + p);
+            return { x: l, y: t, width: rr - l, height: b - t, scale: ${scale} };`)
+        : { ...clip, scale };
+    let playbackRate = 1; // set by the playbackRate step; `record` uses it to give frames their real-time delays
+    let recordings = 0;
 
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await send('Page.enable');
@@ -164,7 +186,135 @@ try {
         await mouse('mousePressed', at.x, at.y); await mouse('mouseReleased', at.x, at.y);
     };
 
-    for (const step of steps) {
+    // `record`: shoots frames until `duration` ms have passed, or else until its `do` steps (run once the
+    // first frame is taken) have finished plus `tail` ms. Frames go to disk as they come, so recordings
+    // can run for minutes. Then it saves the animation in each asked `format` (gif, mp4, apng) and
+    // <name>-sheet.png (its distinct frames tiled, each with its time).
+    const FORMATS = { gif: '.gif', mp4: '.mp4', apng: '.png' };
+    const record = async step => {
+        const name = step.record, every = step.every ?? 50, max = step.maxFrames ?? 3000;
+        const duration = step.duration ?? (step.do ? undefined : 2000);
+        const formats = [step.format ?? 'gif'].flat();
+        const bad = formats.filter(f => !FORMATS[f]);
+        if (bad.length) throw new Error(`unknown record format: ${bad.join(', ')} (use gif, mp4 or apng)`);
+        const clip = step.clip ? await clipOf(step.clip, step.pad, step.scale ?? 1)
+            : { ...await evaluate(`return { x: 0, y: 0, width: innerWidth, height: innerHeight };`), scale: step.scale ?? 1 };
+        if (!clip) throw new Error(`not found: ${step.clip}`);
+        const dir = join(profile, `record-${++recordings}`);
+        mkdirSync(dir);
+        const frames = []; let doing, doneAt, failed = false;
+        const t0 = Date.now();
+        while (frames.length < max) {
+            const el = Date.now() - t0;
+            if (failed || (duration !== undefined ? el >= duration : doneAt !== undefined && el >= doneAt + (step.tail ?? 1000))) break;
+            const a = Date.now();
+            const m = await send('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: false, optimizeForSpeed: true });
+            if (!m.result?.data) throw new Error(`screenshot failed: ${name} frame ${frames.length + 1}`);
+            writeFileSync(join(dir, `${frames.length}.png`), Buffer.from(m.result.data, 'base64'));
+            frames.push({ t: (a + Date.now()) / 2 - t0 });
+            if (step.do && !doing) {
+                doing = (async () => { for (const s of [step.do].flat()) await runStep(s); })();
+                doing.then(() => { doneAt = Date.now() - t0; }, () => { failed = true; }); // the failure itself is thrown by `await doing` below
+            }
+            if (Date.now() < a + every) await sleep(a + every - Date.now());
+        }
+        const tEnd = Date.now() - t0;
+        if (frames.length >= max) console.error(`shots: ${name} stopped at ${max} frames (maxFrames)`);
+        await doing;
+
+        // Keep the frames that differ from the one before; times (ms from the first frame) at the app's real speed.
+        const scale = playbackRate / (step.speed ?? 1);
+        const kept = [], encoders = {}; let prev;
+        for (let i = 0; i < frames.length; i++) {
+            const { w, h, px } = decodePng(readFileSync(join(dir, `${i}.png`)));
+            if (!prev) {
+                if (formats.includes('gif')) encoders.gif = gifEncoder(w, h);
+                if (formats.includes('apng')) encoders.apng = apngEncoder(w, h);
+            }
+            const box = prev ? changedBox(prev, px, w, h) : { x: 0, y: 0, w, h };
+            if (!box) continue;
+            for (const e of Object.values(encoders)) e.add(px, prev, box);
+            kept.push(i); prev = px;
+        }
+        const times = kept.map(i => (frames[i].t - frames[0].t) * scale);
+        const lastDelay = Math.max(500, (tEnd - frames[kept.at(-1)].t) * scale);
+        const delays = times.map((t, n) => n + 1 < times.length ? times[n + 1] - t : lastDelay);
+        const about = `(${kept.length} distinct of ${frames.length} frames, plays ${span(times.at(-1) + lastDelay)})`;
+        for (const f of formats) {
+            const data = f === 'mp4' ? await encodeMp4(dir, kept, times, lastDelay) : encoders[f].finish(delays, step.loop === true);
+            console.log('shot', keep(name + FORMATS[f], data), about);
+        }
+        if (step.sheet !== false) console.log('shot', await sheet(name, dir, frames, kept));
+        rmSync(dir, { recursive: true, force: true });
+        await sleep(step.wait ?? 300);
+    };
+    const span = ms => ms < 10000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+    // Opens a second tab on a page, runs fn(tab) and closes it again (the recorded page stays in front).
+    const withTab = async (url, ready, fn, size) => {
+        const t = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
+        const tab = await connect(t.webSocketDebuggerUrl);
+        try {
+            if (size) await tab.send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 1, mobile: false });
+            await tab.send('Page.navigate', { url });
+            if (!await waitUntil(`document.readyState === 'complete' && (${ready})`, 15000, tab.evaluate)) throw new Error(`page did not load: ${url}`);
+            return await fn(tab);
+        } finally {
+            try { tab.sock.close(); } catch { }
+            await fetch(`http://127.0.0.1:${port}/json/close/${t.id}`).catch(() => { });
+            await send('Page.bringToFront');
+        }
+    };
+    // H.264 through the browser's own encoder (mp4.mjs), at the frames' real times; even sizes, as H.264 needs.
+    const encodeMp4 = async (dir, kept, times, lastDelay) => {
+        const first = readFileSync(join(dir, '0.png'));
+        const w = first.readUInt32BE(16) & ~1, h = first.readUInt32BE(20) & ~1;
+        writeFileSync(join(dir, 'encode.html'), ENCODER_PAGE);
+        return withTab(pathToFileURL(join(dir, 'encode.html')).href, `typeof window.init === 'function'`, async tab => {
+            if (!await tab.evaluate(`return await window.init(${w}, ${h}, ${Math.max(1e6, Math.round(w * h * 4))});`))
+                throw new Error('this browser has no H.264 video encoder; record as gif instead');
+            const chunks = []; let lastKey = -Infinity;
+            for (let n = 0; n < kept.length; n++) {
+                const key = times[n] - lastKey >= 2000; // a keyframe every 2 s keeps seeking quick
+                if (key) lastKey = times[n];
+                const png = readFileSync(join(dir, `${kept[n]}.png`)).toString('base64');
+                chunks.push(...await tab.evaluate(`return await window.add(${JSON.stringify(png)}, ${Math.round(times[n] * 1000)}, ${key});`));
+            }
+            const end = await tab.evaluate(`return await window.finish();`);
+            chunks.push(...end.chunks);
+            if (chunks.length !== kept.length || chunks.some((c, n) => n && c.ts <= chunks[n - 1].ts)) throw new Error(`unexpected video encoder output for ${kept.length} frames`);
+            const ms = times.map(Math.round);
+            return muxMp4({
+                width: w, height: h, avcC: Buffer.from(end.desc, 'base64'),
+                samples: chunks.map((c, n) => ({ data: Buffer.from(c.data, 'base64'), key: c.key, dur: n + 1 < ms.length ? Math.max(1, ms[n + 1] - ms[n]) : Math.round(lastDelay) })),
+            });
+        });
+    };
+    // Tiles a recording's distinct frames (at most 24, evenly picked) into one image, rendered in a second tab.
+    const sheet = async (name, dir, frames, kept) => {
+        const MAX = 24, pick = kept.length <= MAX ? kept : Array.from({ length: MAX }, (_, i) => kept[Math.round(i * (kept.length - 1) / (MAX - 1))]);
+        const first = readFileSync(join(dir, '0.png'));
+        const w = first.readUInt32BE(16), h = first.readUInt32BE(20);
+        const tw = Math.min(w, 480), th = Math.round(h * tw / w), cols = Math.max(1, Math.min(pick.length, Math.floor(1600 / (tw + 16))));
+        const at = i => span((frames[i].t - frames[0].t) * playbackRate);
+        const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+        writeFileSync(join(dir, 'sheet.html'), `<!doctype html><meta charset="utf-8"><style>
+  body { margin: 0; background: #fff; }
+  #sheet { display: inline-block; padding: 14px; background: #f4f4f5; font: 14px/1.35 'Segoe UI', system-ui, sans-serif; color: #27272a; }
+  h1 { font-size: 14px; margin: 0 0 12px; font-weight: 600; } h1 span { font-weight: 400; color: #52525b; }
+  .grid { display: grid; grid-template-columns: repeat(${cols}, ${tw}px); gap: 14px 16px; }
+  figure { margin: 0; } figcaption { margin-bottom: 4px; font-size: 13px; color: #52525b; } figcaption b { color: #27272a; }
+  img { display: block; box-shadow: 0 0 0 1px #d4d4d8; }
+</style><div id="sheet"><h1>${esc(name)} <span>· ${kept.length} distinct of ${frames.length} frames over ${at(frames.length - 1)}${pick.length < kept.length ? `, ${pick.length} shown` : ''}${playbackRate !== 1 ? ` · times at normal speed (recorded at ×${playbackRate})` : ''}</span></h1>
+<div class="grid">${pick.map(i => `<figure><figcaption><b>#${kept.indexOf(i) + 1}</b> · ${at(i)}</figcaption><img src="${i}.png" width="${tw}"></figure>`).join('')}</div></div>`);
+        return withTab(pathToFileURL(join(dir, 'sheet.html')).href, `[...document.images].every(i => i.complete && i.naturalWidth)`, async tab => {
+            const clip = await tab.evaluate(`const r = document.getElementById('sheet').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height, scale: 1 };`);
+            const m = await tab.send('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: true });
+            if (!m.result?.data) throw new Error(`screenshot failed: ${name}-sheet`);
+            return keep(name + '-sheet.png', Buffer.from(m.result.data, 'base64'));
+        }, { width: cols * (tw + 16) + 60, height: Math.ceil(pick.length / cols) * (th + 40) + 120 });
+    };
+
+    const runStep = async step => {
         if (step.nav) {
             await send('Page.navigate', { url: /^[a-z]+:/i.test(step.nav) ? step.nav : base + step.nav });
             if (!await waitUntil(step.ready ?? ready, step.timeout ?? 30000)) console.error('shots: page not ready after', step.timeout ?? 30000, 'ms:', step.nav);
@@ -215,6 +365,7 @@ try {
         } else if (step.playbackRate) {
             await send('Animation.enable');
             await send('Animation.setPlaybackRate', { playbackRate: step.playbackRate });
+            playbackRate = step.playbackRate;
         } else if (step.colorScheme) {
             // Emulates the OS/browser colour scheme ('dark' | 'light') for prefers-color-scheme; stays until changed.
             await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: step.colorScheme }] });
@@ -257,21 +408,17 @@ try {
             if (v !== undefined) console.log(step.label ?? 'eval', JSON.stringify(v));
             await sleep(step.wait ?? 300);
         } else if (step.shot) {
-            const clip = step.clip ? (typeof step.clip === 'string'
-                // The union of every visible match (a comma list unites several things).
-                ? await evaluate(`const rs = [...document.querySelectorAll(${JSON.stringify(step.clip)})].map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
-                    if (!rs.length) return null; const p = ${step.pad ?? 8};
-                    const l = Math.max(0, Math.min(...rs.map(r => r.left)) - p), t = Math.max(0, Math.min(...rs.map(r => r.top)) - p);
-                    const rr = Math.min(innerWidth, Math.max(...rs.map(r => r.right)) + p), b = Math.min(innerHeight, Math.max(...rs.map(r => r.bottom)) + p);
-                    return { x: l, y: t, width: rr - l, height: b - t, scale: 1 };`)
-                : { ...step.clip, scale: 1 }) : undefined;
+            const clip = step.clip ? await clipOf(step.clip, step.pad) : undefined;
             console.log('shot', await save(step.shot, clip));
+        } else if (step.record) {
+            await record(step);
         } else if (step.wait) {
             await sleep(step.wait);
         } else {
             throw new Error(`unknown step: ${JSON.stringify(step)}`);
         }
-    }
+    };
+    for (const step of steps) await runStep(step);
 
     const empty = shots.filter(f => statSync(f).size === 0);
     if (empty.length) throw new Error(`empty screenshot(s): ${empty.join(', ')}`);

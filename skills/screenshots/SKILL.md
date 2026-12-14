@@ -1,6 +1,6 @@
 ---
 name: screenshots
-description: Save screenshots of a running web app to the shared screenshots folder with this skill's headless-Edge runner. Use whenever a session needs on-disk screenshots or visual proof of a UI (e2e tests, before/after, animation frames), instead of writing your own browser script.
+description: Save screenshots of a running web app to the shared screenshots folder with this skill's headless-Edge runner. Use whenever a session needs on-disk screenshots or visual proof of a UI (e2e tests, before/after, animations), instead of writing your own browser script.
 compatibility: Windows with Microsoft Edge, Node.js 22+ and PowerShell.
 ---
 
@@ -101,8 +101,9 @@ export const steps = [ /* see below */ ];
 | `{ eval: 'js body', label?, wait? }` | Runs an async function body. A returned value is printed. Use it to set `window.__start` / `window.__end` for `drag`, or to read state. |
 | `{ drag: true, steps?, midShot?, hold?, wait? }` | Drags from `window.__start` to `window.__end`, optionally shooting mid-way. `hold` keeps the button down; `{ release: true }` lets go. |
 | `{ shot: 'NN-name', clip?: 'css, css' \| {x,y,width,height}, pad? }` | Saves `<outDir>/NN-name.png`. A selector clip is the union of all visible matches plus `pad` (default 8). |
+| `{ record: 'NN-name', format?, do?, duration?, tail?, every?, clip?, pad?, scale?, speed?, loop?, sheet?, maxFrames?, wait? }` | Records an animation or a whole flow as GIF, MP4 or animated PNG: see **Animations** below. |
 | `{ clickBurst: 'name', target: 'css', text?, exact?, count, every, clip?, scale? }` | Clicks, then saves `count` frames `every` ms apart (`name-1..n`): a frame strip for animations. |
-| `{ playbackRate: 0.1 }` | Slows CSS/Web animations for frame strips. |
+| `{ playbackRate: 0.1 }` | Slows CSS/Web animations for `record` and frame strips. |
 | `{ colorScheme: 'dark' \| 'light', wait? }` | Emulates the OS/browser colour scheme (`prefers-color-scheme`) from then on. Put it before the `nav` that should see it. |
 | `{ wait: ms }` | Plain sleep. |
 
@@ -126,6 +127,28 @@ A before or an after shot on its own doesn't say which state it shows, so the us
 
 **Notes** are an optional line on each side saying what to look at (`notes.json`: `{ "02-search-bar": { "after": "Go button now primary" } }`, either side may be left out). Use them sparingly: only when the difference is small or easy to miss, never to describe what the picture already shows, and keep each to a few words. Most pairs need none.
 
+## Animations
+
+To show motion, from a menu opening to a whole end-to-end flow, use `record` instead of loose frames:
+
+```js
+{ playbackRate: 0.25 },   // optional: slow CSS/Web animations so more frames land
+{ record: '04-menu-opens', clip: 'header', duration: 3000, do: { click: '#menu', wait: 0 } },
+{ record: '05-checkout', format: 'mp4', every: 200, do: [{ click: '#cart' }, { fill: '#qty', value: '2' }, { click: '#pay' }, { until: '!!document.querySelector(".done")' }] },
+```
+
+- It shoots the clip (default: the whole viewport), a frame at most every `every` ms (default 50; a frame takes 30–150 ms to shoot). `do`, a step or a list of steps, runs once the first frame is taken, so frame 1 is the state before.
+- It stops after `duration` ms, or, without one, once the `do` steps have finished plus `tail` ms (default 1000). With neither, it records 2 s. It keeps at most `maxFrames` frames (default 3000); raise `SHOTS_TIMEOUT` for runs of more than a few minutes.
+- `format`, one or a list, picks the files. Choose it for the use case:
+  - `gif` (the default), `NN-name.gif`: short UI interactions such as a menu, a transition or a drag. It opens in Windows Photos, browsers, chat apps and pull requests. It has at most 256 colours per frame, so soft gradients can band.
+  - `mp4`, `NN-name.mp4`: long flows and end-to-end runs, or when exact colours matter. It's H.264 from the browser's own encoder and opens in Photos, Media Player, browsers and Teams.
+  - `apng`, `NN-name.png` (an animated PNG): only when the user asks for it. It has full colour, but outside browsers most apps show only its first frame.
+- GIF and animated PNG play once and stop on the last frame; `loop: true` repeats them. Every format plays at the app's real speed, even when recorded under `playbackRate`; `speed: 0.25` plays it at a quarter of that.
+- It also saves `NN-name-sheet.png`: the distinct frames tiled with their times (at most 24, evenly picked). Look at this one to check the motion yourself, since the Read tool shows only an animation's first frame. `sheet: false` skips it.
+- Frames identical to the one before are dropped, and GIF and animated PNG frames store only what changed, so files stay small.
+- A selector `clip` is measured once, at the start, so it must already cover where the motion will go: clip a container, or give an `{x,y,width,height}` rect.
+- `playbackRate` slows only CSS and Web Animations, not animations driven by JS timers.
+
 ## Framework notes (DevExpress / Blazor)
 
 - Typing into a DX text box reaches Blazor only after change + blur. `fill` does both; `type` doesn't.
@@ -138,8 +161,8 @@ A before or an after shot on its own doesn't say which state it shows, so the us
 The runner is shared by every session, so change it carefully:
 - Add new step types or new optional fields; don't change what existing steps do or their defaults.
 - Keep the cleanup and the `agent-shots-<pid>-` profile naming intact.
-- After any edit, run the self-test (`node shots.mjs examples/selftest.mjs <scratch dir>/selftest` from this folder). It must exit 0, write 3 PNGs, and leave no `msedge.exe` whose command line contains `agent-shots-`.
-- `compare.mjs` renders its sheet through `shots.mjs` (an HTML page shot with a `#sheet` clip), so it has no browser handling of its own; keep it that way.
+- After any edit, run the self-test (`node shots.mjs examples/selftest.mjs <scratch dir>/selftest` from this folder). It must exit 0, write 7 files (a recording in all three formats, with its sheet), and leave no `msedge.exe` whose command line contains `agent-shots-`.
+- `anim.mjs` (GIF, animated PNG) and `mp4.mjs` (MP4) build the `record` files without dependencies. `compare.mjs` renders its sheet through `shots.mjs` (an HTML page shot with a `#sheet` clip), so it has no browser handling of its own; keep it that way.
 
 Check for leaked browsers with:
 ```
