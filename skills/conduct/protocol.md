@@ -23,6 +23,10 @@ Item numbers:
 - review comments and issues: `rN.1`, `rN.2`, …
 - comments the user gives directly in a worker session: `u.1`, `u.2`, …
 
+## Heavy work
+
+Conductor and workers share one machine, so both run all heavy work (builds, test suites, hosts, screenshot runs, timed runs) through the **`loadgate` skill**, whether or not the user's own instructions ask for it. Label requests with the batch (`B3: full tests`; the conductor uses `conductor: …`). The conductor's post-merge checks are `--urgent`, since waiting workers depend on them.
+
 ## Verification mode
 
 Every plan declares one of two modes:

@@ -9,9 +9,9 @@ You do one **batch** (one or more plan steps) of a plan run by a conductor sessi
 - what the parallel batches own
 - the screenshots run folder
 
-**Read `protocol.md` in this folder now.** It has the message tags, the verification modes and the screenshot rules. Re-read both files if your earlier context is summarized or lost.
+**Read `protocol.md` in this folder now.** It has the message tags, the heavy-work rule, the verification modes and the screenshot rules. Re-read both files if your earlier context is summarized or lost.
 
-Other skills you'll use: `grilling` to plan with the user, `screenshots` for a visual batch's shots, `cleanup` at the end.
+Other skills you'll use: `grilling` to plan with the user, `loadgate` for heavy work, `screenshots` for a visual batch's shots, `cleanup` at the end.
 
 ## Flow
 

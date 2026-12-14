@@ -11,15 +11,24 @@ Personal [Agent Skills](https://agentskills.io/specification) that work with any
 | [`backlog`](skills/backlog/SKILL.md) | Keeps a project backlog on a board in `~/skillbelle/backlog/<project>/`: one markdown file per item, with its full context, in a folder per status (`1-new` … `5-rejected`). Monorepos get split into areas automatically (a folder per area, each with its own status folders), so brainstorms stay deep and the board stays light. `backlog` shows it, `backlog <area>` shows one area, `backlog ideas [area|all]` brainstorms a short draft of new items sorted into Quick wins → Moonshots (with no area on a monorepo it proposes the stalest areas and fans out over the ones you pick), then walks you through it one idea at a time (approve, reject or discuss) and files only what you approve, `backlog add <text>` files one, `show`/`move`/`start`/`done`/`reject`/`reopen`/`prio`/`merge`/`split` manage them, each item carries a priority (`critical`, `high` for what you add, `normal` for brainstorms and cleanup, `low`), `backlog pick` chooses what to build next by priority, then impact, with related items riding along, around what other sessions are already building, marking each item in progress as soon as you keep it so a second pick can't take it while you plan, and `backlog plan` chooses what most needs defining and works out its features and scope with you, merging and splitting items on the way, without building. A small reader script (`board.mjs`, node) lists and counts the board, so big boards stay cheap to show and pick from. | Nothing |
 | [`gitsync`](skills/gitsync/SKILL.md) | Brings the base branch into your branch ("pull from main") with plain git and any remote: picks the newest copy, merges, resolves conflicts by keeping both sides' intent, regenerates generated files, rebuilds and re-tests, commits as you, never pushes, and reports what came in. | git |
 | [`gitmerge`](skills/gitmerge/SKILL.md) | Lands your branch on the local base: `gitsync` first, then squash, rebase or merge, picked after the sync from the project's conventions, the base's history, your branch's commits and how the sync went, or asked when unclear (`--squash`/`--rebase`/`--merge` force one, `--confirm-message` shows the commit message first). Checks the base ends up with exactly the tested tree, never pushes, never cleans up. | git |
+| [`loadgate`](skills/loadgate/SKILL.md) | One machine-wide queue for heavy work (builds, test suites, browser runs, app hosts, GPU, bulk I/O, timed runs), so parallel sessions don't overload the machine. A small script wraps each heavy command: it starts at once when nothing gated is running, otherwise when its declared CPU, RAM, GPU and disk demand fits beside the running work and the live load allows. First come, first served, with limited backfill, urgent and exclusive requests, hosts that hold a slot only while they start, and wait estimates from each run's history. Opt in per session or for all of them (see [Use loadgate everywhere](#use-loadgate-everywhere)). | Node.js 18+; live GPU and disk readings on Windows only |
 | [`mergeclean`](skills/mergeclean/SKILL.md) | Ends a session: `gitmerge` with the same parameters, then `cleanup` only if the branch landed (a session that worked on the base itself commits there and cleans up). Use `gitmerge` alone to keep the session. | what `gitmerge` and `cleanup` need |
 
 The skills work together, so install them as a set:
 
-- `conduct` workers plan their batch with you through `grilling`, bring the integration branch in with `gitsync`, take screenshots of visual batches with `screenshots` and tear down with `cleanup`. With no plan, `conduct` grills you into one first.
+- `conduct` workers plan their batch with you through `grilling`, bring the integration branch in with `gitsync`, take screenshots of visual batches with `screenshots` and tear down with `cleanup`. With no plan, `conduct` grills you into one first. The conductor and its workers always run heavy work through `loadgate`.
 - `backlog` feeds `conduct`: pick backlog numbers to build, or let `backlog pick [levels]` choose some, grill you on them, then build them inline or hand them to `conduct`, whichever you choose, and the run keeps their statuses current (in progress → done with the merge commit).
 - `cleanup` files deferred work on the backlog (if the project already has one; only your own `backlog ideas` or `backlog add` creates a board), so `backlog pick` can find it later, and moves the items its session worked on to their new status.
 - `gitmerge` is `gitsync` plus landing the branch on the base; `mergeclean` is `gitmerge` plus `cleanup`, run only when the landing worked.
-- `grilling`, `backlog`, `gitsync` and `gitmerge` also work on their own.
+- `grilling`, `backlog`, `gitsync`, `gitmerge` and `loadgate` also work on their own.
+
+### Use loadgate everywhere
+
+`loadgate` only helps among sessions that use it, so to gate all your sessions, add a line like this to your agent's global instructions (for Claude Code, `~/.claude/CLAUDE.md`):
+
+```markdown
+- Run heavy work (anything you'd run in the background or with a long timeout) through the loadgate skill.
+```
 
 Files the skills keep for you live in one place, the **skillbelle folder** (`~/skillbelle/`, see [Configuration](#configuration)); `cleanup` never deletes anything there (it only moves its session's screenshots folder into `_done/`).
 
@@ -61,7 +70,7 @@ To set it up the same way on every machine, put this in `~/.claude/settings.json
 ```
 
 Notes:
-- Skills show up as `/skillbelle:screenshots`, `/skillbelle:conduct`, `/skillbelle:cleanup`, `/skillbelle:grilling`, `/skillbelle:backlog`, `/skillbelle:gitsync`, `/skillbelle:gitmerge`, `/skillbelle:mergeclean`; the bare names also work when nothing else uses them.
+- Skills show up as `/skillbelle:screenshots`, `/skillbelle:conduct`, `/skillbelle:cleanup`, `/skillbelle:grilling`, `/skillbelle:backlog`, `/skillbelle:gitsync`, `/skillbelle:gitmerge`, `/skillbelle:mergeclean`, `/skillbelle:loadgate`; the bare names also work when nothing else uses them.
 - If you had these skills in `~/.claude/skills/`, delete those copies so they don't load twice.
 - **Private repo:** background updates use your machine's git credentials non-interactively. A `GITHUB_TOKEN`/`GH_TOKEN` variable alone isn't enough: run `gh auth login` then `gh auth setup-git`, or have an SSH key loaded in ssh-agent. Without a GitHub SSH key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1`.
 
@@ -116,7 +125,7 @@ Cursor's GitHub import needs a `.cursor-plugin/` manifest, which this repo doesn
 gemini skills install https://github.com/caleb-tognoli/skillbelle.git --path skills/conduct
 ```
 
-Repeat with `--path skills/screenshots`, `--path skills/cleanup`, `--path skills/grilling`, `--path skills/backlog`, `--path skills/gitsync`, `--path skills/gitmerge` and `--path skills/mergeclean`. Gemini CLI also reads `~/.agents/skills`, so the cross-agent installer works too. (Gemini CLI has been succeeded by Antigravity, which installs plugins with `agy plugin install https://github.com/caleb-tognoli/skillbelle`.)
+Repeat with `--path skills/screenshots`, `--path skills/cleanup`, `--path skills/grilling`, `--path skills/backlog`, `--path skills/gitsync`, `--path skills/gitmerge`, `--path skills/mergeclean` and `--path skills/loadgate`. Gemini CLI also reads `~/.agents/skills`, so the cross-agent installer works too. (Gemini CLI has been succeeded by Antigravity, which installs plugins with `agy plugin install https://github.com/caleb-tognoli/skillbelle`.)
 
 ### Manual: clone and link (auto-update with a scheduled pull)
 
@@ -129,13 +138,13 @@ git clone https://github.com/caleb-tognoli/skillbelle.git ~/src/skillbelle
 Windows (directory junctions, no admin needed), e.g. for Claude Code:
 
 ```bat
-for %s in (screenshots conduct cleanup grilling backlog gitsync gitmerge mergeclean) do mklink /J "%USERPROFILE%\.claude\skills\%s" "%USERPROFILE%\src\skillbelle\skills\%s"
+for %s in (screenshots conduct cleanup grilling backlog gitsync gitmerge mergeclean loadgate) do mklink /J "%USERPROFILE%\.claude\skills\%s" "%USERPROFILE%\src\skillbelle\skills\%s"
 ```
 
 macOS/Linux:
 
 ```bash
-for s in screenshots conduct cleanup grilling backlog gitsync gitmerge mergeclean; do ln -s ~/src/skillbelle/skills/$s ~/.claude/skills/$s; done
+for s in screenshots conduct cleanup grilling backlog gitsync gitmerge mergeclean loadgate; do ln -s ~/src/skillbelle/skills/$s ~/.claude/skills/$s; done
 ```
 
 Keep it current with `git -C ~/src/skillbelle pull --ff-only` (by hand, from a scheduled task/cron job, or from your agent's session-start hook if it has one).
@@ -163,6 +172,7 @@ Zip one skill folder so the folder is at the top of the archive (`conduct.zip` �
 - `SKILLBELLE_HOME`: the skillbelle folder, where skills save files for you. Default `~/skillbelle/` (`%USERPROFILE%\skillbelle\` on Windows). Each skill uses its own subfolder:
   - `screenshots/`: shots from `screenshots`, one folder per project (with a `README.md` naming the repo, plus room for your own notes, and a `_done/` folder where `cleanup` files each session's topic folder and you file the rest), holding one folder per topic (conduct runs get one per plan).
   - `backlog/`: boards from `backlog`, one folder per project, holding a folder per status (`1-new`, `2-planned`, `3-in-progress`, `4-done`, `5-rejected`) with one `.md` file per item. A monorepo's board has a folder per area (plus `_project` for repo-wide items), each holding its own status folders; an area's folder is only created when its first item is filed there.
+  - `loadgate/`: the machine config (`config.json`, written on first use from the detected hardware), the shared queue (`state.json`), the run history (`history.jsonl`) and default host logs (`hosts/`) of `loadgate`.
 - `SHOTS_TIMEOUT`, `SHOTS_READY`, `SHOTS_BROWSER`, `SHOTS_BASE`: see [screenshots](skills/screenshots/SKILL.md#run-it).
 
 Project-specific details (seed credentials file, login selectors, the app's ready selector, ports) belong in each project's own docs or agent notes, not in these skills.
@@ -176,5 +186,6 @@ Project-specific details (seed credentials file, login selectors, the app's read
 - When a skill needs decisions from the user, it runs `grilling` rather than improvising a Q&A; when it needs shots, `screenshots`; when it brings a base branch in, `gitsync`; when it lands a branch on the base, `gitmerge`; when a session tears down, `cleanup`.
 - After editing `screenshots/shots.mjs`, run its self-test (see the skill).
 - After editing `backlog/board.mjs`, run `where`, `summary`, `list --detail`, `check` and `inflight` against a flat and an area board; it must stay read-only and dependency-free.
+- After editing `loadgate/loadgate.mjs`, run it against a scratch `SKILLBELLE_HOME` with several overlapping requests (declared fit, backfill and its pass-over cap, exclusive, urgent, `--max-wait`, `--until`, a killed wrapper) and check `status` and `history`; it must stay dependency-free.
 - Validate the plugin manifests with `claude plugin validate .`.
 - No `version` is set in the manifests on purpose: each commit counts as a new version, so every push reaches auto-updating installs.

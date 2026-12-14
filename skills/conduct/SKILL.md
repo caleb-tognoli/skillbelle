@@ -22,9 +22,10 @@ Other skills this one relies on:
 - `cleanup`: each worker's teardown (**Clean up a worker**).
 - `backlog`: if the plan's steps come from backlog numbers, keep their statuses current (**Merge**).
 - `gitsync`: workers bring the integration branch into theirs with it (`worker.md`).
+- `loadgate`: all heavy work, yours and the workers' (`protocol.md`).
 
 Files in this folder:
-- `protocol.md`: message tags, verification modes, screenshot rules. **Read it now.**
+- `protocol.md`: message tags, heavy work, verification modes, screenshot rules. **Read it now.**
 - `worker.md`: the workers' instructions. Each worker's brief tells it to read this file.
 - `batching.md`: read it during **Plan batches**.
 - `troubleshooting.md`: read it when something goes wrong.
