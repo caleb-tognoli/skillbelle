@@ -1,6 +1,6 @@
 ---
 name: backlog
-description: Project backlog kept as one markdown file per item in the skillbelle folder: show the board, brainstorm ideas, add, triage, plan and pick items to build. Use when the user runs backlog, asks what to build or add next, wants feature ideas, or wants an item filed or its status changed. Only an explicit backlog command creates a new board.
+description: Show, brainstorm, add, plan and pick items on the project backlog.
 ---
 
 # backlog — a project's backlog, kept on a board

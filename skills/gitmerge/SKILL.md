@@ -1,6 +1,6 @@
 ---
 name: gitmerge
-description: Land the current branch on its base branch locally: sync with gitsync, then squash, rebase or merge, verify and report. Never pushes. Use when the user asks to merge or land their branch on main, or to sync and merge; also run by other skills.
+description: Land the current branch on its base branch locally.
 ---
 
 # gitmerge — land the branch on the base

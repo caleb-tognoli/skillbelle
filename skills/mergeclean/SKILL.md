@@ -1,6 +1,6 @@
 ---
 name: mergeclean
-description: Land the current branch with gitmerge, then, only if it landed, run cleanup. Never pushes. Use when the user asks to merge and clean up, or to land this and close the session. To land without cleaning up, use gitmerge.
+description: Land the current branch locally, then clean up and close the session.
 ---
 
 # mergeclean — land the branch, then clean up

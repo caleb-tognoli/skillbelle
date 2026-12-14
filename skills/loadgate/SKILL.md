@@ -1,6 +1,6 @@
 ---
 name: loadgate
-description: Machine-wide queue for heavy work (builds, test suites, browser runs, app hosts, GPU, bulk I/O, timed runs), so parallel sessions don't overload the machine. Wrap a heavy command with this skill's gate script; it starts at once when the machine is ours alone, and otherwise waits until its declared CPU, RAM, GPU and disk demand fits and the live load allows. Use when the user's instructions or a calling skill (e.g. conduct) say to run heavy work through loadgate, or the user asks to queue heavy work or check the queue.
+description: Machine-wide queue for resource-heavy work.
 compatibility: Node.js 18+. Live CPU and RAM readings on any OS; live GPU and disk readings on Windows only (elsewhere those count declared demand only).
 ---
 

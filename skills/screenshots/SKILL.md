@@ -1,6 +1,6 @@
 ---
 name: screenshots
-description: Save screenshots of a running web app to the shared screenshots folder with this skill's headless-Edge runner. Use whenever a session needs on-disk screenshots or visual proof of a UI (e2e tests, before/after, animations), instead of writing your own browser script.
+description: Save screenshots and recordings of a running web app to the shared folder.
 compatibility: Windows with Microsoft Edge, Node.js 22+ and PowerShell.
 ---
 

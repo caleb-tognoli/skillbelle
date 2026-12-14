@@ -1,6 +1,6 @@
 ---
 name: conduct
-description: Run an implementation plan as a conductor: split it into batches, one worker session per batch in its own worktree, then review, test and merge locally. Only when the user explicitly asks to conduct a plan (choosing "build with conduct" in backlog pick counts); never on your own initiative.
+description: Run an implementation plan as a conductor of worker sessions.
 compatibility: Needs git and sessions that can run in their own worktrees and message each other; otherwise the user starts workers and relays messages.
 ---
 

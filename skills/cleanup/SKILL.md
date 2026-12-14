@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: Close the current session cleanly: settle loose ends, stop its processes, delete its temp files, worktree and branch, update backlog and memory, then archive it. Only when the user explicitly asks for cleanup (or via mergeclean) or a parent session asks; never on your own initiative.
+description: Close the current session: delete its temp files, worktree and branch, then archive it.
 ---
 
 # cleanup — leave no trace, then archive

@@ -1,6 +1,6 @@
 ---
 name: grilling
-description: Interview the user one question at a time about a plan, decision or idea until it is fully understood. Use when the user asks to be grilled ("grill me") or to stress-test a design; also run by other skills that need decisions from the user.
+description: Interview the user one question at a time to settle every decision.
 ---
 
 # grilling — a relentless interview

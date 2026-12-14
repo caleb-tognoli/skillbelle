@@ -1,6 +1,6 @@
 ---
 name: gitsync
-description: Bring the base branch into the current branch: fetch, merge, resolve conflicts, re-test and commit. Never pushes. Use when the user asks to pull, merge or rebase from main, or to update or sync with the base branch, even as the first step of a bigger request; also run by other skills.
+description: Merge the base branch into the current branch and resolve conflicts.
 ---
 
 # gitsync — bring the base branch in
