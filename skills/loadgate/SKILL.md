@@ -46,7 +46,7 @@ Options:
 - `--est <minutes>`: how long you expect it to run. Always pass it: you know whether this is a filtered run, a cold build or the full suite. If unsure, check `history` first. Without it the gate uses the median of this command's recent runs.
 - `--label "<text>"`: what others see in the queue (e.g. `B3 full tests`).
 - `--urgent`: front of the queue (still waits for room). Only for work other sessions are blocked on, like a conductor's post-merge check.
-- `--until port:<n>|url:<url>|log:<text>`: for a long-running host. The gate holds the slot only while it starts, then returns (exit 0) and leaves it running, printing its pid. Its output goes to `--log <file>` (put it in your scratch directory). It gives up after `--ready-timeout <min>` (default 60). Start it in the background (some agents' shells kill what a foreground command leaves behind), and stop it yourself when you're done, with its whole process tree (the pid may be a shell around it).
+- `--until port:<n>|url:<url>|log:<text>`: for a long-running host. The gate holds the slot only while it starts, then returns (exit 0) and leaves it running, printing its pid. Its output goes to `--log <file>` (put it in your scratch directory). It gives up after `--ready-timeout <min>` (default 60). Start it in the background (some agents' shells kill what a foreground command leaves behind), and stop it yourself when you're done, with its whole process tree (the pid may be a wrapper around it).
 
 ## Check the queue
 

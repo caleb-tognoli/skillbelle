@@ -421,7 +421,7 @@ async function cmdRun(argv) {
     const record = (exit, extra = {}) => appendFileSync(HISTORY, JSON.stringify({ at: new Date().toISOString(), project, key, label, preset: presetName, est: opts.est != null ? Number(opts.est) : null, minutes: round1((now() - startedAt) / 60000), waited: round1(waited / 60000), exit, ...extra }) + '\n');
     const env = { ...process.env, LOADGATE_HELD: id };
 
-    if (opts.until) return runUntil(opts, startCommand, env, id, label, record, leave, pid => { childPid = pid; });
+    if (opts.until) return runUntil(opts, rest, env, id, label, record, leave, pid => { childPid = pid; });
 
     const child = startCommand({ stdio: 'inherit', env, detached: !WIN });
     childPid = child.pid;
@@ -435,8 +435,16 @@ async function cmdRun(argv) {
     });
 }
 
+// Windows only: a detached process has no console, so each console program under it would open a window and write there
+// instead of to the log. This stays as the host's detached parent and gives it one hidden console to share.
+function hostParent(words) {
+    const child = parseCommand(words).start({ stdio: 'inherit', windowsHide: true });
+    child.on('error', err => die(`could not start: ${err.message}`, 127));
+    child.on('exit', code => process.exit(code ?? 1));
+}
+
 // A host: hold the slot only until it's ready, then leave it running and exit.
-async function runUntil(opts, startCommand, env, id, label, record, leave, setPid) {
+async function runUntil(opts, words, env, id, label, record, leave, setPid) {
     const m = /^(port|url|log):(.+)$/.exec(opts.until);
     if (!m) { leave(); die('--until takes port:<n>, url:<url> or log:<text>'); }
     const [, kind, target] = m;
@@ -444,7 +452,8 @@ async function runUntil(opts, startCommand, env, id, label, record, leave, setPi
     mkdirSync(dirname(logFile), { recursive: true });
     for (const f of readdirSafe(join(DIR, 'hosts'))) { try { if (now() - statSync(f).mtimeMs > 7 * 86400000) rmSync(f); } catch { /* in use */ } }
     const fd = openSync(logFile, 'a');
-    const child = startCommand({ detached: true, stdio: ['ignore', fd, fd], env, windowsHide: true });
+    const spawnOpts = { detached: true, stdio: ['ignore', fd, fd], env };
+    const child = WIN ? spawn(process.execPath, [fileURLToPath(import.meta.url), '_host', ...words], spawnOpts) : parseCommand(words).start(spawnOpts);
     closeSync(fd);
     setPid(child.pid);
     withState(st => { const me = st.entries.find(e => e.id === id); if (me) me.childPid = child.pid; });
@@ -540,5 +549,6 @@ try {
     else if (cmd === 'history') cmdHistory(args);
     else if (cmd === 'config') cmdConfig(args);
     else if (cmd === '_sample') await sampler();
+    else if (cmd === '_host') hostParent(args);
     else die('usage: loadgate.mjs run|status|history|config (see the header of this file)');
 } catch (e) { die(e.stack ?? String(e), 1); }
