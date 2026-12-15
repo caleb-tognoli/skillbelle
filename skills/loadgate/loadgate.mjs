@@ -5,7 +5,7 @@
 //   node loadgate.mjs run [--as <preset>] [--cpu %] [--ram GB] [--gpu %] [--disk %] [--exclusive]
 //                         [--est <min>] [--label <text>] [--urgent] [--max-wait <min>]
 //                         [--until port:<n>|url:<url>|log:<text>] [--ready-timeout <min>] [--log <file>]
-//                         -- <command line>
+//                         -- <program> <arg>...  |  -- "<shell command line>"
 //   node loadgate.mjs status [--mine] [--json]
 //   node loadgate.mjs history [<text>] [--limit <n>] [--all]
 //   node loadgate.mjs config [--set <key>=<value> ...] [--reset]
@@ -14,7 +14,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync, statSync, appendFileSync, openSync, closeSync } from 'node:fs';
 import { homedir, cpus, totalmem, freemem, platform } from 'node:os';
-import { join, resolve, dirname, basename } from 'node:path';
+import { join, resolve, dirname, basename, extname, delimiter } from 'node:path';
 import { connect } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -116,14 +116,16 @@ function loadConfig() {
     return cfg;
 }
 
+// On Windows, taking the lock while its last holder's delete is still finishing fails with one of these, not EEXIST.
+const LOCK_TAKEN = WIN ? ['EEXIST', 'EPERM', 'EACCES', 'EBUSY'] : ['EEXIST'];
 function lock() {
     const start = now();
     for (;;) {
         try { mkdirSync(LOCK); return; }
         catch (e) {
-            if (e.code !== 'EEXIST') throw e;
+            if (!LOCK_TAKEN.includes(e.code)) throw e;
             try { if (now() - statSync(LOCK).mtimeMs > 10000) rmSync(LOCK, { recursive: true, force: true }); } catch { /* gone */ }
-            if (now() - start > 30000) throw new Error(`can't take ${LOCK}`);
+            if (now() - start > 30000) throw new Error(`can't take ${LOCK} (${e.code})`);
             spinWait(25);
         }
     }
@@ -316,15 +318,42 @@ function killTree(pid) {
     if (WIN) spawnSync('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore' });
     else { try { process.kill(-pid, 'SIGTERM'); } catch { try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ } } }
 }
-function quoteArg(a) { return /[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a; }
+// The words after "--": a single one is a shell command line, several are a program and its exact arguments.
+// `text` is what the queue and the history show.
+function parseCommand(words) {
+    if (words.length === 1) return { text: words[0], start: opts => spawn(words[0], { ...opts, shell: true }) };
+    const text = words.map(a => /^[^\s"'&|<>^()%;`$]+$/.test(a) ? a : `"${a.replace(/"/g, '\\"')}"`).join(' ');
+    const [name, ...args] = words;
+    if (!WIN) return { text, start: opts => spawn(words.map(a => `'${a.replace(/'/g, `'\\''`)}'`).join(' '), { ...opts, shell: true }) };
+    const file = findProgram(name);
+    if (file && /\.(exe|com)$/i.test(file)) return { text, start: opts => spawn(file, args, opts) };
+    // Batch files and cmd builtins need cmd.
+    if (words.some(a => /[\r\n]/.test(a))) die(`cmd can't pass an argument with a line break to "${name}"; put the command in a script file`);
+    const line = [file ?? name, ...args].map(quoteForCmd).join(' ');
+    return { text, start: opts => spawn(line, { ...opts, shell: true }) };
+}
+// Where cmd would find `name`, or null (a builtin, or not found).
+function findProgram(name) {
+    const exts = (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean);
+    const names = exts.some(x => x.toLowerCase() === extname(name).toLowerCase()) ? [name] : exts.map(x => name + x);
+    const dirs = /[\\/:]/.test(name) ? ['.'] : [...(process.env.NoDefaultCurrentDirectoryInExePath == null ? ['.'] : []), ...(process.env.PATH ?? '').split(delimiter).filter(Boolean)];
+    for (const d of dirs) for (const n of names) { const f = resolve(d.replace(/"/g, ''), n); if (existsSync(f)) return f; }
+    return null;
+}
+// Keeps every character inside quotes as cmd counts them, so it also survives a batch file's %*.
+function quoteForCmd(a) {
+    if (/^[^\s"&|<>^()%,;=]+$/.test(a)) return a;
+    return `"${a.replace(/(\\*)"/g, '$1$1""').replace(/(\\*)%/g, '$1$1"^%"').replace(/\\+$/, '$&$&')}"`;
+}
 
 async function cmdRun(argv) {
     const { opts, rest } = parseArgs(argv, ['exclusive', 'urgent']);
     if (!rest || rest.length === 0) die('run needs a command after "--"');
-    const command = rest.length === 1 ? rest[0] : rest.map(quoteArg).join(' ');
+    const { text: command, start: startCommand } = parseCommand(rest);
 
     if (process.env.LOADGATE_HELD) {   // already inside a gated run: no second wait
-        const child = spawn(command, { shell: true, stdio: 'inherit' });
+        const child = startCommand({ stdio: 'inherit' });
+        child.on('error', err => { log(`could not start: ${err.message}`); process.exit(127); });
         child.on('exit', (code, sig) => process.exit(code ?? (sig ? 1 : 0)));
         return;
     }
@@ -345,7 +374,7 @@ async function cmdRun(argv) {
     let est = opts.est != null ? Number(opts.est) : null, estSource = 'caller';
     if (est != null && !(est > 0)) die('--est must be minutes > 0');
     if (est == null) { est = historyMedian(project, key); estSource = est == null ? 'unknown' : 'history'; }
-    const label = (opts.label ?? command).slice(0, 60);
+    const label = (opts.label ?? command).replace(/\s+/g, ' ').slice(0, 60);
     const maxWait = opts['max-wait'] != null ? Number(opts['max-wait']) * 60000 : null;
 
     const id = randomBytes(3).toString('hex');
@@ -392,9 +421,9 @@ async function cmdRun(argv) {
     const record = (exit, extra = {}) => appendFileSync(HISTORY, JSON.stringify({ at: new Date().toISOString(), project, key, label, preset: presetName, est: opts.est != null ? Number(opts.est) : null, minutes: round1((now() - startedAt) / 60000), waited: round1(waited / 60000), exit, ...extra }) + '\n');
     const env = { ...process.env, LOADGATE_HELD: id };
 
-    if (opts.until) return runUntil(opts, command, env, id, label, record, leave, pid => { childPid = pid; });
+    if (opts.until) return runUntil(opts, startCommand, env, id, label, record, leave, pid => { childPid = pid; });
 
-    const child = spawn(command, { shell: true, stdio: 'inherit', env, detached: !WIN });
+    const child = startCommand({ stdio: 'inherit', env, detached: !WIN });
     childPid = child.pid;
     withState(st => { const me = st.entries.find(e => e.id === id); if (me) me.childPid = child.pid; });
     child.on('error', err => { log(`could not start: ${err.message}`); leave(); process.exit(127); });
@@ -407,7 +436,7 @@ async function cmdRun(argv) {
 }
 
 // A host: hold the slot only until it's ready, then leave it running and exit.
-async function runUntil(opts, command, env, id, label, record, leave, setPid) {
+async function runUntil(opts, startCommand, env, id, label, record, leave, setPid) {
     const m = /^(port|url|log):(.+)$/.exec(opts.until);
     if (!m) { leave(); die('--until takes port:<n>, url:<url> or log:<text>'); }
     const [, kind, target] = m;
@@ -415,12 +444,13 @@ async function runUntil(opts, command, env, id, label, record, leave, setPid) {
     mkdirSync(dirname(logFile), { recursive: true });
     for (const f of readdirSafe(join(DIR, 'hosts'))) { try { if (now() - statSync(f).mtimeMs > 7 * 86400000) rmSync(f); } catch { /* in use */ } }
     const fd = openSync(logFile, 'a');
-    const child = spawn(command, { shell: true, detached: true, stdio: ['ignore', fd, fd], env, windowsHide: true });
+    const child = startCommand({ detached: true, stdio: ['ignore', fd, fd], env, windowsHide: true });
     closeSync(fd);
     setPid(child.pid);
     withState(st => { const me = st.entries.find(e => e.id === id); if (me) me.childPid = child.pid; });
     let exited = null;
     child.on('exit', code => { exited = code ?? 1; });
+    child.on('error', err => { log(`could not start: ${err.message}`); exited = 127; });
     const limit = Number(opts['ready-timeout'] ?? 60) * 60000, t0 = now();
     const tail = () => { try { return readFileSync(logFile, 'utf8').split(/\r?\n/).slice(-15).join('\n'); } catch { return ''; } };
     const ready = async () => {

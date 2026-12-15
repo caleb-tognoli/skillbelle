@@ -21,10 +21,11 @@ Gate work that will load the machine (several cores, GBs of RAM, the GPU or heav
 ## Run it
 
 ```
-node "<skill>/loadgate.mjs" run --as <preset> --est <minutes> --label "<what it is>" -- <command line>
+node "<skill>/loadgate.mjs" run --as <preset> --est <minutes> --label "<what it is>" -- <program> <args>
 ```
 
-- Everything after `--` runs as one command line in the system shell (cmd on Windows, sh elsewhere). For PowerShell syntax, wrap it: `-- pwsh -NoProfile -Command "..."`.
+- A program and its arguments after `--` are passed on exactly as given; quote them for your own shell as usual (`--filter "A!=x&B!=y"`).
+- To use shell syntax (`&&`, pipes, redirects), pass the whole line as **one** quoted argument: it runs in the system shell (cmd on Windows, sh elsewhere). For PowerShell syntax: `-- pwsh -NoProfile -Command "..."`.
 - The command's output and exit code pass through unchanged. The gate's own lines start with `loadgate:` on stderr: queued (position, estimated start, what it waits for), started, done.
 - **Run it in the background whenever it may wait** (always, if others are gated), and don't poll: you're woken when it finishes. `--max-wait <min>` gives up with exit code 75 instead of waiting longer.
 - Gated commands that start other gated commands don't wait twice: the inner one runs straight away.
@@ -45,7 +46,7 @@ Options:
 - `--est <minutes>`: how long you expect it to run. Always pass it: you know whether this is a filtered run, a cold build or the full suite. If unsure, check `history` first. Without it the gate uses the median of this command's recent runs.
 - `--label "<text>"`: what others see in the queue (e.g. `B3 full tests`).
 - `--urgent`: front of the queue (still waits for room). Only for work other sessions are blocked on, like a conductor's post-merge check.
-- `--until port:<n>|url:<url>|log:<text>`: for a long-running host. The gate holds the slot only while it starts, then returns (exit 0) and leaves it running, printing its pid. Its output goes to `--log <file>` (put it in your scratch directory). It gives up after `--ready-timeout <min>` (default 60). Start it in the background (some agents' shells kill what a foreground command leaves behind), and stop it yourself when you're done, with its whole process tree (the pid is the shell around it).
+- `--until port:<n>|url:<url>|log:<text>`: for a long-running host. The gate holds the slot only while it starts, then returns (exit 0) and leaves it running, printing its pid. Its output goes to `--log <file>` (put it in your scratch directory). It gives up after `--ready-timeout <min>` (default 60). Start it in the background (some agents' shells kill what a foreground command leaves behind), and stop it yourself when you're done, with its whole process tree (the pid may be a shell around it).
 
 ## Check the queue
 
