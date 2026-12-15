@@ -186,6 +186,6 @@ Project-specific details (seed credentials file, login selectors, the app's read
 - When a skill needs decisions from the user, it runs `grilling` rather than improvising a Q&A; when it needs shots, `screenshots`; when it brings a base branch in, `gitsync`; when it lands a branch on the base, `gitmerge`; when a session tears down, `cleanup`.
 - After editing `screenshots/shots.mjs`, run its self-test (see the skill).
 - After editing `backlog/board.mjs`, run `where`, `summary`, `list --detail`, `check` and `inflight` against a flat and an area board; it must stay read-only and dependency-free.
-- After editing `loadgate/loadgate.mjs`, run it against a scratch `SKILLBELLE_HOME` with several overlapping requests (declared fit, backfill and its pass-over cap, exclusive, urgent, `--max-wait`, `--until`, a killed wrapper) and check `status` and `history`; it must stay dependency-free.
+- After editing `loadgate/loadgate.mjs`, run `node skills/loadgate/selftest.mjs` (a state file held open, damaged or left behind), then run it against a scratch `SKILLBELLE_HOME` with several overlapping requests (declared fit, backfill and its pass-over cap, exclusive, urgent, `--max-wait`, `--until`, a killed wrapper) and check `status` and `history`; it must stay dependency-free.
 - Validate the plugin manifests with `claude plugin validate .`.
 - No `version` is set in the manifests on purpose: each commit counts as a new version, so every push reaches auto-updating installs.

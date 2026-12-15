@@ -50,11 +50,11 @@ Options:
 
 ## Check the queue
 
-- `node "<skill>/loadgate.mjs" status [--mine] [--json]`: capacity in use, live load, then one line per running request (elapsed vs. estimate) and per waiting one (position, estimated start, what it waits for). `--mine` keeps only this checkout's requests.
+- `node "<skill>/loadgate.mjs" status [--mine] [--json | --md <file>]`: capacity in use, live load, then one line per running request (elapsed vs. estimate, expected end) and per waiting one (position, expected start and end, what it waits for). `>` marks this session's requests, and the last line sums them up; `--mine` keeps only those. A `+` after a time means it may be later, because an estimate is missing. Agents that expose no session id (`LOADGATE_SESSION` sets one) match by checkout folder instead. `--md` writes all of it as a Markdown page with a table and prints only the path and the summary.
 - `node "<skill>/loadgate.mjs" history [<text>] [--limit <n>] [--all]`: this project's recent runs with estimate vs. actual minutes, wait time and exit code, to calibrate `--est`.
 
-Check when the user asks or before you report a wait, not in a loop.
+When the user invokes this skill with no arguments or asks for the queue, run `status --md <scratch directory>/loadgate-status.md` (the system temp directory if you have none) and reply with a link to the file and the printed summary; don't retype the table. Otherwise check only before you report a wait, not in a loop.
 
 ## Machine config
 
-The first request on a machine writes `loadgate/config.json` in the skillbelle folder (`$SKILLBELLE_HOME`, else `~/skillbelle/`) from the detected hardware and prints its path. Tell the user once when that happens. It holds the capacity per resource, `passOvers`, `settleSeconds` and the presets. `config` shows it; `config --set <key>=<value>` changes it (e.g. `capacity.ram=12`, `presets.build.ram=3`); `config --reset` detects again. The same folder holds the queue's state and the run history; leave them to the script.
+The first request on a machine writes `loadgate/config.json` in the skillbelle folder (`$SKILLBELLE_HOME`, else `~/skillbelle/`) from the detected hardware and prints its path. Tell the user once when that happens. It holds the capacity per resource, `passOvers`, `settleSeconds`, `historyMaxKB` (past it the script prunes the run history) and the presets. `config` shows it; `config --set <key>=<value>` changes it (e.g. `capacity.ram=12`, `presets.build.ram=3`); `config --reset` detects again. The same folder holds the queue's state and the run history; leave them to the script.
