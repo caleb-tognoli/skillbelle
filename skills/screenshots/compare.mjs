@@ -2,6 +2,7 @@
 //
 //   node compare.mjs <before.png> <after.png> <out.png> [--before-note "…"] [--after-note "…"]
 //   node compare.mjs <beforeDir> <afterDir> <outDir> [--notes notes.json]
+//   Instead of an output path, --topic <topic> writes into that topic folder (project.mjs).
 //
 // Puts each before/after pair into ONE image: two labelled columns (BEFORE | AFTER) split by a
 // divider line, with an optional one-line note on each side saying what to look at. In folder mode
@@ -15,11 +16,13 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { topicDir } from './project.mjs';
 
 const fail = msg => { console.error('compare:', msg); process.exit(2); };
 const args = process.argv.slice(2);
 const opt = name => { const i = args.indexOf(name); if (i < 0) return undefined; const v = args[i + 1]; args.splice(i, 2); if (v === undefined) fail(`${name} needs a value`); return v; };
-const beforeNote = opt('--before-note'), afterNote = opt('--after-note'), notesFile = opt('--notes');
+const beforeNote = opt('--before-note'), afterNote = opt('--after-note'), notesFile = opt('--notes'), topic = opt('--topic');
+if (topic) args.splice(2, 0, statSync(resolve(args[0] ?? '.')).isDirectory() ? topicDir(topic) : join(topicDir(topic), basename(args[1] ?? '')));
 const [beforeArg, afterArg, outArg] = args;
 if (!beforeArg || !afterArg || !outArg || args.length > 3) {
     console.error('usage: node compare.mjs <before.png> <after.png> <out.png> [--before-note "…"] [--after-note "…"]\n' +
@@ -105,7 +108,7 @@ try {
     writeFileSync(scenario, `export const width = ${width}, height = ${height};\nexport const steps = ${JSON.stringify(steps)};\n`);
     mkdirSync(outDir, { recursive: true });
     const shots = join(dirname(fileURLToPath(import.meta.url)), 'shots.mjs');
-    status = spawnSync(process.execPath, [shots, scenario, outDir], { stdio: 'inherit' }).status ?? 1;
+    status = spawnSync(process.execPath, [shots, scenario, outDir, '--no-sheet'], { stdio: 'inherit' }).status ?? 1;
 } finally {
     rmSync(work, { recursive: true, force: true });
 }

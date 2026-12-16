@@ -1,6 +1,4 @@
-# conduct — grouping steps into batches
-
-> Read by the conductor during **Plan batches**.
+# conduct: grouping steps into batches
 
 For each step, note what it touches: files and folders, DB schema and migrations, shared config, public interfaces, and the area of the app.
 

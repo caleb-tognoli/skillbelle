@@ -1,28 +1,37 @@
-// Board reader for the backlog skill (SKILL.md next to this file). Reads a project's board so the
-// agent doesn't have to open item files one by one, and prints only what a mode needs.
+// Board script for the backlog skill (SKILL.md next to this file). Reads and writes a project's board,
+// so the agent never opens item files to list them or edits frontmatter, logs and folders by hand.
 //
 //   node board.mjs [--repo <dir>] [--board <dir>] <command> [args]
 //
-//   where                        the board's folder, project and layout (exit 3 if there's no board yet)
-//   summary [<area>]             what "show the board" prints, plus the area check's findings
-//   list [filters] [--detail]    one line per item; filters: --status new,planned,in-progress,done,rejected,open,all
-//                                (default open), --size quick,easy,... (qw, quick wins, moonshots ok),
-//                                --priority critical,high,normal,low, --area a,b
-//                                (items homed there; add --also to include items that list
-//                                the area in `also`); --detail adds each item's
-//                                summary, where/also and last log line; --top N keeps the N
-//                                highest-priority items, oldest first within a priority;
-//                                --count prints only counts (by status and priority, and by
-//                                area on an area board)
-//   find <N>...                  path, status and area of items by number
-//   next                         the next free item number
-//   check                        the area check (SKILL.md section 11): split/merge offers, uncovered code
-//   inflight [--base <branch>]   other worktrees and recent unmerged branches with what they change,
-//                                plus the board's in-progress items (pick.md, "Check the work in flight")
+// Read (exit 3 if the project has no board yet):
+//   view [<words>] [--md <file>]   the board, an area (its name), or the open items of some sizes and
+//                                  priorities; --md writes it all as a page and prints only the counts
+//   pick [<words>] [--plan]        work in flight, the area check and the candidates, for pick.md;
+//                                  --no-inflight prints only the candidates
+//   list [<words>] [--detail]      one line per item; filters: --status new,planned,in-progress,done,
+//                                  rejected,open,all (default open), --size, --priority, --area, --also
+//                                  (also items that list the area in `also`); --detail adds the summary,
+//                                  where/also and last log line; --top <N>; --count
+//   show <N>... [--md <file>]      the items in full
+//   find <N>...                    each item's line and file path
+//   match                          in-progress items, and open items whose `where` covers a file on stdin
+//   where | next | check           the board's folder | the next number | the area check
+//   inflight [--base <branch>]     other worktrees and recent unmerged branches with what they change
+// Write (each logs its change, bumps `updated` and prints the result with the file path):
+//   init [--layout flat] [--area "<name>: <path>, <path>"]...    creates the board
+//   add [--file <f>]               files the items on stdin or in a file; see format.md
+//   move <N>... <status|area> [--ref <r>] [--note <n>]     also: start, done, reject, reopen <N>...
+//   prio <N>... <priority> [--note <n>]      defer <N>... --note <reason>
+//   edit <N> [--title|--tag|--size|--scope|--where|--also|--ref <v>] [--note <n>]
+//   append <N> <section> [--note <n>]        adds stdin under that section (Context, Decisions, ...)
+//   merge <N> <M>...               M... go to rejected, N takes the highest priority
+//   area <name> --paths <a,b> | --remove     ran [<area>...] --scope <s> [--summary <s>]
+//   declined [<area>]              the user turned down a split or merge offer
 //
-// Read-only: never writes to the board or the repo. Node 18+, no dependencies.
+// <words> are sizes, priorities and area names as the user typed them. Never touches the repo.
+// Node 18+, no dependencies.
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync, mkdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
 
@@ -32,20 +41,22 @@ const OPEN = ['1-new', '2-planned', '3-in-progress'];
 const SIZES = ['quick', 'easy', 'medium', 'hard', 'moonshot'];
 const SIZE_ALIASES = { qw: 'quick', quickwin: 'quick', quickwins: 'quick', 'quick wins': 'quick', 'quick win': 'quick', quicks: 'quick', moonshots: 'moonshot', easys: 'easy', mediums: 'medium', hards: 'hard' };
 const PRIORITIES = ['critical', 'high', 'normal', 'low'];
-const SPLIT_ITEMS = 60, OFFER_DAYS = 30, RECENT_DAYS = 14;
+const SPLIT_ITEMS = 60, OFFER_DAYS = 30, RECENT_DAYS = 14, MAX_CANDIDATES = 30;
+const TAGS = ['Feature', 'Improve', 'UX', 'General'];
 
 // ---------- args ----------
 const argv = process.argv.slice(2);
-const opts = {}; const pos = [];
+const opts = {}; const pos = []; const areaArgs = [];
 for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
         const k = a.slice(2);
-        if (['detail', 'no-check', 'also', 'count'].includes(k)) opts[k] = true;
-        else opts[k] = argv[++i];
+        if (['detail', 'no-check', 'count', 'plan', 'no-inflight', 'remove'].includes(k) || (k === 'also' && pos[0] === 'list')) opts[k] = true;
+        else if ((opts[k] = argv[++i]) === undefined) { console.log(`--${k} needs a value`); process.exit(2); }
+        else if (k === 'area') areaArgs.push(opts.area);
     } else pos.push(a);
 }
-const cmd = pos.shift() ?? 'summary';
+const cmd = pos.shift() ?? 'view';
 const repoDir = resolve(opts.repo ?? process.cwd());
 
 // ---------- helpers ----------
@@ -200,6 +211,18 @@ function statusFilter(v) {
         return [s];
     });
 }
+const isStatus = w => STATUSES.find(s => s === w || SHORT[s] === w || SHORT[s].replace('-', '') === w.replace(/[- ]/g, ''));
+// Plain words ("easy", "qw", "high", an area's name) as filters, so the user's own words can be passed on.
+function wordFilters(words, b) {
+    const f = { sizes: [], prios: [], areas: [] };
+    for (const w of words.join(' ').replace(/quick wins?/gi, 'quick').split(/[\s,]+/).filter(Boolean)) {
+        if (sizeOf(w)) f.sizes.push(sizeOf(w));
+        else if (PRIORITIES.includes(w.toLowerCase())) f.prios.push(w.toLowerCase());
+        else if (b.areas.some(a => a.name === w) || b.items.some(i => i.area && i.area === w)) f.areas.push(w);
+        else die(`"${w}" is no size (${SIZES.join(', ')}, qw), priority (${PRIORITIES.join(', ')}) or area${b.areas.length ? ` (${b.areas.map(a => a.name).join(', ')})` : ' (this board has none)'}`);
+    }
+    return f;
+}
 const byNum = (a, b) => a.num - b.num;
 const byPriority = (a, b) => PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority);
 const sorted = items => [...items].sort((a, b) => statusOrder(a.status) - statusOrder(b.status) || byPriority(a, b) || a.num - b.num);
@@ -341,13 +364,244 @@ function inflight(b) {
     }
 }
 
+// ---------- write ----------
+const pad = n => String(n).padStart(2, '0');
+const today = (() => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; })();
+const slug = (s, max) => {
+    const x = s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    return (x.length > max ? x.slice(0, max + 1).replace(/-[^-]*$/, '') : x) || 'item';
+};
+const csv = v => String(v ?? '').replace(/^\[|\]$/g, '').split(',').map(s => s.trim()).filter(Boolean);
+const yaml = v => {
+    const s = String(v ?? '');
+    return s === '' || /^[\s\-?:,[\]{}#&*!|>'"%@`]|: |:$| #|\s$|^(true|false|null|yes|no|~|[\d.+-]+)$/i.test(s) ? JSON.stringify(s) : s;
+};
+const yamlList = a => (a.length ? `[${a.map(x => /[,[\]]/.test(x) ? JSON.stringify(x) : yaml(x)).join(', ')}]` : '[]');
+const readText = f => readFileSync(f, 'utf8');
+const save = (f, text) => { const tmp = `${f}.${process.pid}.tmp`; writeFileSync(tmp, text); renameSync(tmp, f); };
+const stdin = () => { if (process.stdin.isTTY) return ''; try { return readFileSync(0, 'utf8').replace(/^﻿/, ''); } catch { return ''; } };
+// Edits a file's text with \n line ends and writes it back with its own.
+function editFile(file, fn) {
+    const raw = readText(file), crlf = raw.includes('\r\n');
+    const text = fn(raw.replace(/\r\n/g, '\n'));
+    save(file, crlf ? text.replace(/\n/g, '\r\n') : text);
+}
+// Sets one frontmatter field to a one-line value or a block of indented lines, adding it if it's missing.
+function setField(text, key, value) {
+    const m = text.match(/^(﻿?---\n)([\s\S]*?)(\n---[ \t]*(?:\n|$))/);
+    if (!m) return `---\n${key}: ${value}\n---\n\n${text}`;
+    const ls = m[2].split('\n'), at = ls.findIndex(l => l.startsWith(`${key}:`)), entry = `${key}:${value.startsWith('\n') ? '' : ' '}${value}`;
+    if (at < 0) ls.push(entry);
+    else { let end = at + 1; while (end < ls.length && /^(\s|- |-$)/.test(ls[end])) end++; ls.splice(at, end - at, entry); }
+    return m[1] + ls.join('\n') + m[3] + text.slice(m[0].length);
+}
+const block = a => (a.length ? `\n${a.map(x => `  - ${yaml(x)}`).join('\n')}` : '[]');
+function addLog(text, entry) {
+    const l = `- ${today} · ${entry}`;
+    const m = text.match(/^## Log[ \t]*$/m);
+    if (!m) return `${text.trimEnd()}\n\n## Log\n\n${l}\n`;
+    const after = m.index + m[0].length, next = text.slice(after).search(/^## /m), end = next < 0 ? text.length : after + next;
+    const body = text.slice(after, end).trim();
+    return `${text.slice(0, after)}\n\n${body ? body + '\n' : ''}${l}\n${next < 0 ? '' : '\n' + text.slice(end)}`;
+}
+function appendTo(text, section, add) {
+    const name = section.replace(/^#+\s*/, '').trim();
+    const m = [...text.matchAll(/^## (.+?)[ \t]*$/gm)].find(x => x[1].toLowerCase() === name.toLowerCase());
+    if (!m) {
+        const log = text.search(/^## Log[ \t]*$/m), at = log < 0 ? text.length : log;
+        return `${text.slice(0, at).trimEnd()}\n\n## ${name}\n\n${add}\n${log < 0 ? '' : '\n' + text.slice(at)}`;
+    }
+    const after = m.index + m[0].length, next = text.slice(after).search(/^## /m), end = next < 0 ? text.length : after + next;
+    const before = text.slice(0, end).trimEnd(), listOnList = /^- /.test(add) && /^(- |[ \t]+\S)/.test(before.split('\n').pop());
+    return `${before}\n${listOnList ? '' : '\n'}${add}\n${next < 0 ? '' : '\n' + text.slice(end)}`;
+}
+const WORD = { ...SHORT, '3-in-progress': 'in progress' };
+const TITLE = { '1-new': 'New', '2-planned': 'Planned', '3-in-progress': 'In progress', '4-done': 'Done', '5-rejected': 'Rejected' };
+
+// One writer at a time, so two sessions never take the same number.
+function locked(dir, fn) {
+    const lock = join(dir, '.lock'), end = Date.now() + 15000;
+    for (;;) {
+        try { writeFileSync(lock, String(process.pid), { flag: 'wx' }); break; } catch (e) {
+            if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e;
+            try { if (Date.now() - statSync(lock).mtimeMs > 10000) { rmSync(lock, { force: true }); continue; } } catch { }
+            if (Date.now() > end) die(`the board is locked (${lock})`, 1);
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+        }
+    }
+    const free = () => rmSync(lock, { force: true });
+    process.once('exit', free);
+    try { return fn(); } finally { free(); process.removeListener('exit', free); }
+}
+const areaReadme = (a, run) => `---\narea: ${a.name}\npaths: ${yamlList(a.paths)}\nlast_run: ${run?.date ?? '""'}\nlast_scope: ${yaml(run?.scope)}\nsplit_offered: ""\n---\n\n# ${a.name}\n`;
+// The folder for an item of that area and status; an area's folder and README come with its first item.
+function folderFor(b, area, status) {
+    if (b.layout === 'flat' || area === '(top level)') { const d = join(b.dir, status); mkdirSync(d, { recursive: true }); return d; }
+    const a = b.areas.find(x => x.name === area);
+    const dir = join(b.dir, area), d = join(dir, status);
+    mkdirSync(d, { recursive: true });
+    if (a && !existsSync(join(dir, 'README.md'))) {
+        const run = csv(b.readme.last_scope).includes(area) ? { date: b.readme.last_run, scope: b.readme.last_scope } : null;
+        save(join(dir, 'README.md'), areaReadme(a, run));
+    }
+    return d;
+}
+const itemsBy = (b, nums) => nums.map(n => {
+    const it = b.items.filter(i => i.num === Number(n));
+    if (!it.length) die(`#${n} is not on the board`);
+    if (it.length > 1) die(`#${n} is on the board twice: ${it.map(i => i.file).join(', ')}`);
+    return it[0];
+});
+// Splits "3 11 done" or "4 low" into the numbers and the rest.
+const numsAnd = words => ({ nums: words.filter(w => /^#?\d+$/.test(w)).map(w => w.replace('#', '')), rest: words.filter(w => !/^#?\d+$/.test(w)).join(' ') });
+function moveFile(b, it, area, status) {
+    const to = join(folderFor(b, area, status), basename(it.file));
+    if (to !== it.file) {
+        if (existsSync(to)) die(`${to} already exists`);
+        renameSync(it.file, to);
+        if (it.area === '(top level)') try { rmdirSync(dirname(it.file)); } catch { } // the old flat folders go once they're empty
+    }
+    return to;
+}
+const result = (it, to, file = it.file) => console.log(`#${it.num} ${it.title} → ${to}\n    ${file}`);
+
+function moveItems(b, nums, target) {
+    const status = isStatus(target.toLowerCase()), area = status ? null : b.areas.find(a => a.name === target);
+    if (!nums.length || (!status && !area)) die(`usage: move <N>... <status${b.layout === 'areas' ? '|area' : ''}>; statuses: ${Object.values(SHORT).join(', ')}${b.layout === 'areas' ? `; areas: ${b.areas.map(a => a.name).join(', ')}` : ''}`);
+    if (status === '5-rejected' && !opts.note) die('a rejection needs --note <reason>: it keeps later brainstorms from proposing it again');
+    for (const it of itemsBy(b, nums)) {
+        const file = moveFile(b, it, area?.name ?? it.area, status ?? it.status);
+        editFile(file, t => {
+            if (opts.ref) t = setField(t, 'ref', yaml(opts.ref));
+            if (area && it.also.includes(area.name)) t = setField(t, 'also', yamlList(it.also.filter(a => a !== area.name)));
+            t = setField(t, 'updated', today);
+            return addLog(t, area ? `moved · ${it.area} → ${area.name}${opts.note ? `: ${opts.note}` : ''}`
+                : `${WORD[status]} · ${opts.note ?? { '1-new': 'reopened', '2-planned': 'planned', '3-in-progress': 'started', '4-done': opts.ref ? `done in ${opts.ref}` : 'done' }[status]}`);
+        });
+        result(it, `${area ? area.name : TITLE[status]}${opts.ref ? ` (${opts.ref})` : ''}`, file);
+        if (status === '4-done' && !opts.ref && !it.ref) console.log('    no ref: add the commit or PR with edit --ref');
+    }
+}
+
+// Items to file: "key: value" lines, a line with ---, the body; several items are split by a === line.
+function parseNew(text, b) {
+    return text.replace(/\r\n/g, '\n').split(/^={3,}[ \t]*$/m).map(s => s.trim()).filter(Boolean).map((doc, i) => {
+        const bad = msg => die(`item ${i + 1}: ${msg}; nothing was filed`);
+        const [head, ...rest] = doc.replace(/^---\n/, '').split(/^---[ \t]*$/m);
+        const it = { logs: [], body: rest.join('---').trim() };
+        for (const l of head.split('\n').filter(x => x.trim())) {
+            const m = l.match(/^([a-z]+):\s*(.*)$/i);
+            if (!m) bad(`not a "key: value" line: ${l}`);
+            const k = m[1].toLowerCase(), v = m[2].startsWith('[') ? m[2].trim() : String(scalar(m[2]));
+            if (k === 'log') it.logs.push(v);
+            else if (['title', 'tag', 'size', 'priority', 'scope', 'area', 'also', 'where', 'status', 'note', 'ref'].includes(k)) it[k] = v;
+            else bad(`unknown field "${k}"`);
+        }
+        if (!it.title) bad('no title');
+        it.tag = TAGS.find(x => x.toLowerCase() === (it.tag ?? '').toLowerCase()) ?? bad(`tag must be one of ${TAGS.join(', ')}`);
+        it.size = sizeOf(it.size ?? '') ?? bad(`size must be one of ${SIZES.join(', ')}`);
+        it.scope ??= 'manual';
+        it.priority = (it.priority ?? priorityOf({ scope: it.scope })).toLowerCase();
+        if (!PRIORITIES.includes(it.priority)) bad(`priority must be one of ${PRIORITIES.join(', ')}`);
+        it.status = isStatus((it.status ?? 'new').toLowerCase()) ?? bad(`unknown status "${it.status}"`);
+        it.where = csv(it.where); it.also = csv(it.also);
+        if (!it.body) bad('no body after the --- line');
+        if (b.layout === 'areas') {
+            it.area ??= homeArea(b, it.where);
+            for (const a of [it.area, ...it.also]) if (!b.areas.some(x => x.name === a)) bad(`no area "${a}"; areas: ${b.areas.map(x => x.name).join(', ')}`);
+            it.also = it.also.filter(a => a !== it.area);
+        } else it.area = '';
+        return it;
+    });
+}
+// The area whose paths cover most of the item's files, else _project.
+function homeArea(b, where) {
+    const score = b.areas.map(a => { const re = a.paths.map(globRe); return [a.name, where.filter(w => re.some(r => r.test(w.replace(/\\/g, '/')))).length]; }).sort((x, y) => y[1] - x[1]);
+    return score[0]?.[1] ? score[0][0] : '_project';
+}
+function addItems(b, text) {
+    const list = parseNew(text, b);
+    if (!list.length) die('nothing to file: give the items on stdin or with --file (format.md)');
+    let num = Math.max(0, ...b.items.map(i => i.num));
+    for (const it of list) {
+        num++;
+        const note = it.note ?? (it.scope === 'manual' ? 'added by the user' : `filed (scope: ${it.scope || 'whole project'})`);
+        const fm = [`num: ${num}`, `title: ${yaml(it.title)}`, `tag: ${it.tag}`, `size: ${it.size}`, `priority: ${it.priority}`, `scope: ${yaml(it.scope)}`,
+            ...(b.layout === 'areas' ? [`also: ${yamlList(it.also)}`] : []), `created: ${today}`, `updated: ${today}`, it.where.length ? `where:${block(it.where)}` : 'where: []', `ref: ${yaml(it.ref)}`];
+        const log = [`${WORD[it.status]} · ${note}`, ...it.logs].map(l => `- ${today} · ${l}`).join('\n');
+        const file = join(folderFor(b, it.area, it.status), `${String(num).padStart(3, '0')}-${slug(it.title, 50)}.md`);
+        save(file, `---\n${fm.join('\n')}\n---\n\n# #${num} ${it.title}\n\n${it.body}\n\n## Log\n\n${log}\n`);
+        console.log(`#${num} ${it.title} · ${it.tag} · ${it.size} · ${it.priority} → ${TITLE[it.status]}${it.area ? ` · ${it.area}` : ''}\n    ${file}`);
+    }
+}
+
+const areaMap = areas => `\n${areas.map(a => `  - name: ${a.name}\n    paths: ${yamlList(a.paths)}`).join('\n')}`;
+function init() {
+    const info = repoInfo(), main = info.main ?? repoDir, project = basename(main), files = trackedFiles();
+    const areas = areaArgs.map(a => { const [n, p = ''] = a.split(/:(.*)/s); return { name: slug(n, 40), paths: csv(p) }; });
+    if (!areas.length && opts.layout !== 'flat') {
+        const sig = files.length ? monorepoSignals(files) : [];
+        if (sig.length) die(`looks like a monorepo: ${sig.join('; ')}\nwork out its areas (areas.md) and rerun with --area "<name>: <path>, <path>" for each, or --layout flat`, 3);
+    }
+    let dir = join(home(), slug(project, 60));
+    for (let n = 2; existsSync(dir); n++) dir = join(home(), `${slug(project, 60)}-${n}`);
+    mkdirSync(dir, { recursive: true });
+    const h = homedir().replace(/\\/g, '/'), p = main.replace(/\\/g, '/');
+    const path = p.toLowerCase().startsWith(h.toLowerCase() + '/') ? '~' + p.slice(h.length) : p;
+    const repo = info.remote.replace(/^([a-z+]+:\/\/)[^@/]*:[^@/]*@/i, '$1'); // never store a password from the remote URL
+    if (areas.length) areas.push({ name: '_project', paths: [] });
+    else for (const s of STATUSES) mkdirSync(join(dir, s));
+    save(join(dir, 'README.md'), `---\nproject: ${yaml(project)}\nrepo: ${yaml(repo)}\npath: ${path}\nlayout: ${areas.length ? 'areas' : 'flat'}\nlast_run: ""\nlast_scope: ""\nsplit_offered: ""\n${areas.length ? `areas:${areaMap(areas)}\n` : ''}---\n\n# ${project} backlog\n\nKept by the backlog skill. One file per item; its folder is its status, and on an area board its area folder is its area. Numbers never change and are unique across the board. Move a file to another folder to change its status or area.\n`);
+    console.log(`board created: ${dir}${areas.length ? `\nareas: ${areas.map(a => a.name).join(', ')}` : ''}`);
+}
+// The README's text before the "Kept by" note is the project (or area) summary.
+function setSummary(text, summary) {
+    const m = text.match(/^# .+$/m);
+    if (!m) return text;
+    const at = m.index + m[0].length, rest = text.slice(at).trim(), kept = rest.search(/^Kept by the backlog skill/m);
+    return `${text.slice(0, at)}\n\n${summary}\n${kept >= 0 ? `\n${rest.slice(kept)}\n` : ''}`;
+}
+
+// ---------- pages ----------
+function mdItems(its, b) {
+    return its.map(i => `- **#${i.num} ${i.title}** · ${i.size || '?'} · ${i.priority} · ${i.tag || '?'}${b.layout === 'areas' ? ` · ${i.area}` : ''}${i.summary ? `  \n  ${i.summary}` : ''}`).join('\n');
+}
+function page(title, about, scope, b, byLevel) {
+    const out = [`# ${title}`, '', ...(about ? [about, ''] : []), counts(scope), ''];
+    const open = scope.filter(i => OPEN.includes(i.status));
+    const section = (h, its) => { if (its.length) out.push(`## ${h} (${its.length})`, '', mdItems(its, b), ''); };
+    if (byLevel) for (const s of SIZES) section(s[0].toUpperCase() + s.slice(1), open.filter(i => i.size === s).sort((x, y) => statusOrder(y.status) - statusOrder(x.status) || byPriority(x, y) || byNum(x, y)));
+    else {
+        if (b.layout === 'areas' && scope === b.items) {
+            out.push('| area | open | in progress | done | last brainstorm |', '| --- | --- | --- | --- | --- |');
+            for (const a of b.areas) { const n = f => scope.filter(i => i.area === a.name && f(i)).length; out.push(`| ${a.name} | ${n(i => OPEN.includes(i.status))} | ${n(i => i.status === '3-in-progress')} | ${n(i => i.status === '4-done')} | ${b.areaReadmes[a.name]?.last_run || 'never'} |`); }
+            out.push('');
+        }
+        section('Critical', sorted(open.filter(i => i.priority === 'critical')));
+        for (const s of ['3-in-progress', '2-planned', '1-new']) section(TITLE[s], open.filter(i => i.status === s && i.priority !== 'critical').sort((x, y) => byPriority(x, y) || y.num - x.num));
+    }
+    return out.join('\n');
+}
+const writePage = (text, summary) => { writeFileSync(resolve(opts.md), `${text}\nBoard folder: \`${b.dir}\`\n`); console.log(`${resolve(opts.md)}\n${summary}`); };
+const printCheck = b => { const c = check(b); console.log(`\narea check: ${c.length ? '' : 'nothing to offer'}`); c.forEach(x => console.log(`- ${x}`)); };
+
+function tallies(its) {
+    const tally = key => Object.entries(its.reduce((m, i) => (m[key(i)] = (m[key(i)] ?? 0) + 1, m), {})).sort((x, y) => y[1] - x[1]).map(([k, n]) => `${k} ${n}`).join(', ');
+    console.log(`${its.length} item(s)${its.length ? `; by status: ${tally(i => SHORT[i.status])}; by priority: ${tally(i => i.priority)}; by size: ${tally(i => i.size || '?')}` : ''}`);
+    if (b.layout === 'areas' && its.length) console.log(`by area: ${tally(i => i.area)}`);
+}
+const ranked = its => [...its].sort((x, y) => byPriority(x, y) || (x.created || '9999').localeCompare(y.created || '9999') || byNum(x, y));
+const topOf = (its, n) => its.length > n ? sorted(ranked(its).slice(0, n)) : its;
+
 // ---------- commands ----------
 if (cmd === 'inflight') { const d = findBoard(); inflight(d ? readBoard(d) : null); process.exit(0); }
-
 const boardDir = findBoard();
+if (cmd === 'init') { if (boardDir) die(`this project already has a board: ${boardDir}`); init(); process.exit(0); }
 if (!boardDir) die(`no board for this project yet (backlog home: ${home()})`, 3);
 const b = readBoard(boardDir);
 const areaNames = b.areas.map(a => a.name);
+const write = fn => locked(b.dir, () => fn(readBoard(boardDir)));
+const knownArea = (bb, name) => bb.areas.find(a => a.name === name) ?? die(`no area "${name}"; areas: ${bb.areas.map(a => a.name).join(', ') || 'none (a flat board)'}`);
 
 switch (cmd) {
     case 'where': {
@@ -359,71 +613,212 @@ switch (cmd) {
     case 'next': console.log(Math.max(0, ...b.items.map(i => i.num)) + 1); break;
     case 'find': {
         if (!pos.length) die('usage: find <N>...');
-        for (const n of pos.map(Number)) {
+        for (const n of pos.map(x => Number(x.replace('#', '')))) {
             const it = b.items.filter(i => i.num === n);
             if (!it.length) console.log(`#${n}: not on the board`);
             it.forEach(i => console.log(`${line(i, b)}\n    ${i.file}`));
         }
         break;
     }
-    case 'list': {
-        const st = statusFilter(opts.status);
-        const sizes = opts.size ? opts.size.split(',').map(s => sizeOf(s) ?? die(`unknown size "${s}"; use ${SIZES.join(', ')} or qw`)) : null;
-        const prios = opts.priority ? opts.priority.split(',').map(s => {
-            const p = s.toLowerCase().trim();
-            return PRIORITIES.includes(p) ? p : die(`unknown priority "${s}"; use ${PRIORITIES.join(', ')}`);
-        }) : null;
-        const areas = opts.area ? opts.area.split(',').map(s => s.trim()) : null;
-        if (areas) for (const a of areas) if (!areaNames.includes(a) && !b.items.some(i => i.area === a)) die(`no area "${a}"; areas: ${areaNames.join(', ')}`);
-        let items = sorted(b.items.filter(i => st.includes(i.status) && (!sizes || sizes.includes(i.size)) && (!prios || prios.includes(i.priority)) && (!areas || areas.includes(i.area) || (opts.also && i.also.some(x => areas.includes(x))))));
-        if (opts.count) {
-            const tally = key => Object.entries(items.reduce((m, i) => (m[key(i)] = (m[key(i)] ?? 0) + 1, m), {})).sort((x, y) => y[1] - x[1]).map(([k, n]) => `${k} ${n}`).join(', ');
-            console.log(`${items.length} item(s)${items.length ? `; by status: ${tally(i => SHORT[i.status])}; by priority: ${tally(i => i.priority)}` : ''}`);
-            if (b.layout === 'areas' && items.length) console.log(`by area: ${tally(i => i.area)}`);
-            break;
-        }
-        const total = items.length, top = opts.top ? Number(opts.top) : 0;
-        if (opts.top && !(top > 0)) die(`--top needs a positive number, got "${opts.top}"`);
-        if (top && total > top) items = sorted([...items].sort((x, y) => byPriority(x, y) || (x.created || '9999').localeCompare(y.created || '9999') || byNum(x, y)).slice(0, top));
-        console.log(`${items.length < total ? `${items.length} of ${total} item(s), highest priority first, then oldest` : `${total} item(s)`}${b.layout === 'areas' ? ' (#num · status · priority · size · tag · area · title)' : ' (#num · status · priority · size · tag · title)'}`);
-        print(items, b, opts.detail);
+    case 'show': {
+        const its = itemsBy(b, numsAnd(pos).nums);
+        if (!its.length) die('usage: show <N>... [--md <file>]');
+        const text = its.map(i => `# #${i.num} ${i.title}\n\n${i.tag} · ${i.size} · ${i.priority} · ${TITLE[i.status]}${i.area ? ` · ${i.area}` : ''}${i.ref ? ` · ${i.ref}` : ''}\n\n${parseDoc(readText(i.file)).body.replace(/\r\n/g, '\n').replace(/^#\s+.+$/m, '').trim()}\n\n\`${i.file}\`\n`).join('\n---\n\n');
+        if (opts.md) writePage(text, its.map(i => line(i, b)).join('\n')); else console.log(text);
         break;
     }
-    case 'summary': {
-        const area = pos[0];
-        const scope = area ? b.items.filter(i => i.area === area) : b.items;
-        console.log(`board: ${b.dir} (${b.layout})`);
-        if (area) {
-            const a = b.areas.find(x => x.name === area);
-            if (!a && !scope.length) die(`no area "${area}"; areas: ${areaNames.join(', ')}`);
-            const ar = b.areaReadmes[area] ?? {};
-            console.log(`area ${area}: paths ${(a?.paths ?? []).join(', ') || '-'}; last brainstorm ${ar.last_run || 'never'}${b.areaReadmes[area] ? '' : ' (no folder yet)'}`);
-        } else if (b.layout === 'areas') {
-            console.log(`last brainstorm: ${b.readme.last_run || 'never'}${b.readme.last_scope ? ` (${b.readme.last_scope})` : ''}`);
-            console.log('\narea · open · in progress · done · last brainstorm');
-            for (const a of b.areas) {
-                const its = b.items.filter(i => i.area === a.name);
-                console.log(`${a.name} · ${its.filter(i => OPEN.includes(i.status)).length} · ${its.filter(i => i.status === '3-in-progress').length} · ${its.filter(i => i.status === '4-done').length} · ${b.areaReadmes[a.name]?.last_run || 'never'}`);
-            }
-        } else console.log(`last brainstorm: ${b.readme.last_run || 'never'}${b.readme.last_scope ? ` (${b.readme.last_scope})` : ''}`);
-        console.log(`\ncounts: ${counts(scope)}`);
-        const crit = sorted(scope.filter(i => OPEN.includes(i.status) && i.priority === 'critical'));
-        if (crit.length) { console.log('\nCRITICAL (open):'); print(crit, b); }
-        for (const s of ['3-in-progress', '2-planned']) {
-            const its = scope.filter(i => i.status === s && i.priority !== 'critical').sort((x, y) => byPriority(x, y) || byNum(x, y));
-            console.log(`\n${SHORT[s]}:${its.length ? '' : ' none'}`);
-            print(its, b);
+    case 'match': {
+        const files = lines(stdin()).map(f => f.replace(/\\/g, '/'));
+        const ip = sorted(b.items.filter(i => i.status === '3-in-progress'));
+        console.log(`backlog in progress: ${ip.length ? '' : 'none'}`); print(ip, b);
+        const hits = b.items.filter(i => ['1-new', '2-planned'].includes(i.status)).map(i => {
+            const re = i.where.map(w => w.replace(/[:#(\s].*$/, '')).filter(Boolean).map(globRe);
+            return { i, n: files.filter(f => re.some(r => r.test(f))).length };
+        }).filter(h => h.n).sort((x, y) => y.n - x.n);
+        if (hits.length) { console.log('open items on the files this branch changed:'); print(hits.slice(0, 8).map(h => h.i), b); if (hits.length > 8) console.log(`... +${hits.length - 8} more`); }
+        break;
+    }
+    case 'list': {
+        const st = statusFilter(opts.status), w = wordFilters(pos, b);
+        const sizes = [...w.sizes, ...(opts.size ? opts.size.split(',').map(s => sizeOf(s) ?? die(`unknown size "${s}"; use ${SIZES.join(', ')} or qw`)) : [])];
+        const prios = [...w.prios, ...(opts.priority ? opts.priority.split(',').map(s => {
+            const p = s.toLowerCase().trim();
+            return PRIORITIES.includes(p) ? p : die(`unknown priority "${s}"; use ${PRIORITIES.join(', ')}`);
+        }) : [])];
+        const areas = [...w.areas, ...(opts.area ? opts.area.split(',').map(s => s.trim()) : [])];
+        for (const a of areas) if (!areaNames.includes(a) && !b.items.some(i => i.area === a)) die(`no area "${a}"; areas: ${areaNames.join(', ')}`);
+        let its = sorted(b.items.filter(i => st.includes(i.status) && (!sizes.length || sizes.includes(i.size)) && (!prios.length || prios.includes(i.priority)) && (!areas.length || areas.includes(i.area) || (opts.also && i.also.some(x => areas.includes(x))))));
+        if (opts.count) { tallies(its); break; }
+        const total = its.length, top = opts.top ? Number(opts.top) : 0;
+        if (opts.top && !(top > 0)) die(`--top needs a positive number, got "${opts.top}"`);
+        if (top) its = topOf(its, top);
+        console.log(`${its.length < total ? `${its.length} of ${total} item(s), highest priority first, then oldest` : `${total} item(s)`}${b.layout === 'areas' ? ' (#num · status · priority · size · tag · area · title)' : ' (#num · status · priority · size · tag · title)'}`);
+        print(its, b, opts.detail);
+        break;
+    }
+    case 'pick': {
+        const w = wordFilters(pos, b), sizes = w.sizes.length ? w.sizes : opts.plan ? SIZES : SIZES.filter(s => s !== 'moonshot');
+        if (!opts['no-inflight']) { inflight(b); printCheck(b); console.log(''); }
+        const pool = sorted(b.items.filter(i => ['1-new', '2-planned'].includes(i.status) && (!w.prios.length || w.prios.includes(i.priority)) && (!w.areas.length || w.areas.includes(i.area))));
+        const its = pool.filter(i => sizes.includes(i.size) || (!i.size && !w.sizes.length));
+        if (!its.length) { console.log('no candidates'); if (pool.length) { process.stdout.write('other sizes: '); tallies(pool); } break; }
+        if (its.length > MAX_CANDIDATES && b.layout === 'areas' && !w.areas.length) {
+            console.log(`${its.length} candidates; by area (critical, high): ` + b.areas.map(a => [a.name, its.filter(i => i.area === a.name)]).filter(([, x]) => x.length).sort((x, y) => y[1].length - x[1].length)
+                .map(([n, x]) => `${n} ${x.length} (${x.filter(i => i.priority === 'critical').length}, ${x.filter(i => i.priority === 'high').length})`).join('; '));
+            console.log('too many to read: choose an area, then rerun with its name and --no-inflight');
+            break;
         }
-        const newest = scope.filter(i => i.status === '1-new' && i.priority !== 'critical').sort((x, y) => byPriority(x, y) || y.num - x.num).slice(0, area ? 10 : 5);
-        console.log(`\ntop new (highest priority, then newest):${newest.length ? '' : ' none'}`);
-        print(newest, b);
-        if (area) {
-            const also = sorted(b.items.filter(i => i.area !== area && OPEN.includes(i.status) && i.also.includes(area)));
+        const top = topOf(its, MAX_CANDIDATES);
+        console.log(`candidates: ${top.length < its.length ? `the top ${top.length} of ${its.length}, by priority then age` : its.length}`);
+        print(top, b, true);
+        break;
+    }
+    case 'view': {
+        const w = wordFilters(pos, b), levels = [...w.sizes, ...w.prios], area = w.areas.length === 1 && !levels.length ? w.areas[0] : null;
+        const name = b.readme.project ?? basename(b.dir);
+        if (levels.length || w.areas.length > 1) {
+            const its = b.items.filter(i => (!w.sizes.length || w.sizes.includes(i.size)) && (!w.prios.length || w.prios.includes(i.priority)) && (!w.areas.length || w.areas.includes(i.area)));
+            const open = sorted(its.filter(i => OPEN.includes(i.status))), what = [...levels, ...w.areas].join(', ');
+            const head = `${what}: ${open.length} open (${counts(its)})`;
+            if (opts.md) writePage(page(`${name} backlog: ${what}`, '', its, b, true), head);
+            else { console.log(head); print(open, b, true); }
+            if (!open.length) console.log(`open items by size: ${SIZES.map(s => `${s} ${b.items.filter(i => OPEN.includes(i.status) && i.size === s).length}`).join(', ')}`);
+            break;
+        }
+        const scope = area ? b.items.filter(i => i.area === area) : b.items;
+        const run = area ? b.areaReadmes[area] ?? {} : b.readme;
+        const also = area ? sorted(b.items.filter(i => i.area !== area && OPEN.includes(i.status) && i.also.includes(area))) : [];
+        const about = `${area ? `Paths: ${(b.areas.find(x => x.name === area)?.paths ?? []).join(', ') || '-'}. ` : ''}Last brainstorm: ${run.last_run || 'never'}${run.last_scope && !area ? ` (${run.last_scope})` : ''}`;
+        const crit = sorted(scope.filter(i => OPEN.includes(i.status) && i.priority === 'critical'));
+        if (opts.md) {
+            const text = page(`${name} backlog${area ? `: ${area}` : ''}`, about, scope, b);
+            writePage(text + (also.length ? `\n## Elsewhere, also touching ${area} (${also.length})\n\n${mdItems(also, b)}\n` : ''), `${counts(scope)}${crit.length ? `; open critical: ${crit.map(i => `#${i.num} ${i.title}`).join(', ')}` : ''}\n${about}`);
+        } else {
+            console.log(`board: ${b.dir} (${b.layout})\n${area ? `area ${area}. ` : ''}${about}`);
+            if (b.layout === 'areas' && !area) {
+                console.log('\narea · open · in progress · done · last brainstorm');
+                for (const x of b.areas) { const n = f => b.items.filter(i => i.area === x.name && f(i)).length; console.log(`${x.name} · ${n(i => OPEN.includes(i.status))} · ${n(i => i.status === '3-in-progress')} · ${n(i => i.status === '4-done')} · ${b.areaReadmes[x.name]?.last_run || 'never'}`); }
+            }
+            console.log(`\ncounts: ${counts(scope)}`);
+            if (crit.length) { console.log('\nCRITICAL (open):'); print(crit, b); }
+            for (const s of ['3-in-progress', '2-planned']) {
+                const its = scope.filter(i => i.status === s && i.priority !== 'critical').sort((x, y) => byPriority(x, y) || byNum(x, y));
+                console.log(`\n${SHORT[s]}:${its.length ? '' : ' none'}`); print(its, b);
+            }
+            const newest = scope.filter(i => i.status === '1-new' && i.priority !== 'critical').sort((x, y) => byPriority(x, y) || y.num - x.num).slice(0, area ? 10 : 5);
+            console.log(`\ntop new (highest priority, then newest):${newest.length ? '' : ' none'}`); print(newest, b);
             if (also.length) { console.log(`\nopen items elsewhere that also touch ${area}:`); print(also, b); }
         }
-        if (!opts['no-check']) { const c = check(b); console.log(`\narea check: ${c.length ? '' : 'nothing to offer'}`); c.forEach(x => console.log(`- ${x}`)); }
+        if (!opts['no-check']) printCheck(b);
         break;
     }
     case 'check': { const c = check(b); console.log(c.length ? c.map(x => `- ${x}`).join('\n') : 'nothing to offer'); break; }
-    default: die(`unknown command "${cmd}"; use where, summary, list, find, next, check or inflight`);
+
+    case 'add': { const text = opts.file ? readText(resolve(opts.file)) : stdin(); write(bb => addItems(bb, text)); break; }
+    case 'move': { const { nums, rest } = numsAnd(pos); write(bb => moveItems(bb, nums, rest)); break; }
+    case 'start': case 'done': case 'reject': case 'reopen':
+        write(bb => moveItems(bb, numsAnd(pos).nums, { start: 'in-progress', done: 'done', reject: 'rejected', reopen: 'new' }[cmd]));
+        break;
+    case 'prio': case 'priority': {
+        const { nums, rest } = numsAnd(pos), p = rest.toLowerCase();
+        if (!nums.length || !PRIORITIES.includes(p)) die(`usage: prio <N>... ${PRIORITIES.join('|')}`);
+        write(bb => itemsBy(bb, nums).forEach(it => {
+            editFile(it.file, t => addLog(setField(setField(t, 'priority', p), 'updated', today), `priority · ${opts.note ?? `set to ${p} by the user`}`));
+            result(it, p);
+        }));
+        break;
+    }
+    case 'defer': {
+        if (!opts.note) die('usage: defer <N>... --note <reason>');
+        write(bb => itemsBy(bb, numsAnd(pos).nums).forEach(it => {
+            editFile(it.file, t => addLog(setField(t, 'updated', today), `deferred · picked, not now: ${opts.note}`));
+            result(it, `deferred (stays ${TITLE[it.status]})`);
+        }));
+        break;
+    }
+    case 'edit': {
+        const set = { title: yaml, tag: v => TAGS.find(x => x.toLowerCase() === v.toLowerCase()) ?? die(`tag: ${TAGS.join(', ')}`), size: v => sizeOf(v) ?? die(`size: ${SIZES.join(', ')}`), scope: yaml, where: v => block(csv(v)), also: v => yamlList(csv(v).map(a => knownArea(b, a).name)), ref: yaml };
+        const vals = Object.keys(set).filter(k => opts[k] !== undefined).map(k => [k, set[k](opts[k])]), nums = numsAnd(pos).nums;
+        if (!nums.length || (!vals.length && !opts.note)) die(`usage: edit <N> [${Object.keys(set).map(k => `--${k} <v>`).join('] [')}] [--note <n>]`);
+        write(bb => itemsBy(bb, nums).forEach(it => {
+            editFile(it.file, t => {
+                for (const [k, v] of vals) t = setField(t, k, v);
+                if (opts.title) t = t.replace(/^# .*$/m, () => `# #${it.num} ${opts.title}`);
+                return addLog(setField(t, 'updated', today), `${WORD[it.status]} · ${opts.note ?? `edited: ${vals.map(x => x[0]).join(', ')}`}`);
+            });
+            console.log(`#${it.num} ${opts.title ?? it.title}: updated\n    ${it.file}`);
+        }));
+        break;
+    }
+    case 'append': {
+        const { nums, rest } = numsAnd(pos), text = (opts.file ? readText(resolve(opts.file)) : stdin()).replace(/\r\n/g, '\n').trim();
+        if (nums.length !== 1 || !rest || !text) die('usage: append <N> <section>, with the text on stdin or in --file');
+        write(bb => itemsBy(bb, nums).forEach(it => {
+            editFile(it.file, t => { t = setField(appendTo(t, rest, text), 'updated', today); return opts.note ? addLog(t, `${WORD[it.status]} · ${opts.note}`) : t; });
+            console.log(`#${it.num} ${it.title}: added to ${rest}\n    ${it.file}`);
+        }));
+        break;
+    }
+    case 'merge': {
+        const nums = numsAnd(pos).nums;
+        if (nums.length < 2 || new Set(nums).size < nums.length) die('usage: merge <N> <M>...');
+        write(bb => {
+            const [keep, ...gone] = itemsBy(bb, nums), all = [keep, ...gone];
+            const wrong = all.filter(i => !['1-new', '2-planned'].includes(i.status));
+            if (wrong.length) die(`only new and planned items merge: ${wrong.map(i => `#${i.num} is ${SHORT[i.status]}`).join(', ')}`);
+            const p = ranked(all)[0].priority, status = all.every(i => i.status === '2-planned') ? '2-planned' : '1-new';
+            const file = moveFile(bb, keep, keep.area, status);
+            editFile(file, t => addLog(setField(setField(t, 'priority', p), 'updated', today), `merged · took in ${gone.map(i => `#${i.num}`).join(', ')}`));
+            for (const g of gone) {
+                const to = moveFile(bb, g, g.area, '5-rejected');
+                editFile(to, t => addLog(setField(t, 'updated', today), `rejected · merged into #${keep.num}`));
+                result(g, `merged into #${keep.num}`, to);
+            }
+            result(keep, `${TITLE[status]} · ${p}: rewrite it to cover them all`, file);
+        });
+        break;
+    }
+    case 'area': {
+        const name = pos[0];
+        if (!name || (!opts.remove && !opts.paths)) die('usage: area <name> --paths <a,b> | --remove');
+        write(bb => {
+            const areas = bb.areas.filter(a => a.name !== name), dir = join(bb.dir, name);
+            if (opts.remove) {
+                knownArea(bb, name);
+                if (bb.items.some(i => i.area === name)) die(`${name} still has items; move them first`);
+                for (const s of STATUSES) try { rmdirSync(join(dir, s)); } catch { }
+                rmSync(join(dir, 'README.md'), { force: true });
+                try { rmdirSync(dir); } catch { }
+            } else {
+                const a = { name: slug(name, 40), paths: csv(opts.paths) };
+                if (!areas.some(x => x.name === '_project')) areas.push({ name: '_project', paths: [] });
+                areas.splice(areas.findIndex(x => x.name === '_project'), 0, a);
+                if (existsSync(join(dir, 'README.md'))) editFile(join(dir, 'README.md'), t => setField(t, 'paths', yamlList(a.paths)));
+            }
+            editFile(join(bb.dir, 'README.md'), t => setField(setField(t, 'layout', 'areas'), 'areas', areaMap(areas)));
+            console.log(`areas: ${areas.map(a => a.name).join(', ')}`);
+            if (bb.layout === 'flat') console.log('the board is an area board now; its items are still at the top level: move each to its area');
+        });
+        break;
+    }
+    case 'ran': {
+        const mark = t => setField(setField(t, 'last_run', today), 'last_scope', yaml(opts.scope));
+        write(bb => {
+            pos.forEach(n => knownArea(bb, n));
+            editFile(join(bb.dir, 'README.md'), t => (opts.summary && !pos.length ? setSummary(mark(t), opts.summary) : mark(t)));
+            for (const n of pos) { const f = join(bb.dir, n, 'README.md'); if (existsSync(f)) editFile(f, t => (opts.summary && pos.length === 1 ? setSummary(mark(t), opts.summary) : mark(t))); }
+        });
+        console.log(`brainstorm recorded: ${pos.join(', ') || opts.scope || 'whole project'}`);
+        break;
+    }
+    case 'declined': {
+        write(bb => {
+            const f = join(pos[0] ? join(bb.dir, knownArea(bb, pos[0]).name) : bb.dir, 'README.md');
+            if (!existsSync(f)) { mkdirSync(dirname(f), { recursive: true }); save(f, areaReadme(knownArea(bb, pos[0]))); }
+            editFile(f, t => setField(t, 'split_offered', today));
+        });
+        console.log(`noted: not offered again for ${OFFER_DAYS} days`);
+        break;
+    }
+    default: die(`unknown command "${cmd}" (see the top of board.mjs)`);
 }

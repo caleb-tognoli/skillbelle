@@ -1,9 +1,12 @@
 // Shared screenshot runner for every agent session (skill: screenshots, SKILL.md next to this file).
 //
-//   node shots.mjs <scenario.mjs> <outDir> [baseUrl]
+//   node shots.mjs <scenario.mjs> --topic <topic>[/<subfolder>] [baseUrl] [--no-sheet]
+//   node shots.mjs <scenario.mjs> <outDir> [baseUrl] [--no-sheet]
 //
 // Drives a fresh headless Edge over CDP with a throwaway profile, runs the scenario's steps and
-// saves PNGs into outDir. See SKILL.md for the scenario format and the step reference.
+// saves PNGs into outDir (--topic: that folder in the project's screenshots folder, see project.mjs).
+// Two or more stills are also tiled into contact sheets next to the scenario file, so the agent can
+// check a whole run with one image. See SKILL.md for the scenario format and the step reference.
 //
 // Browser lifetime (earlier per-session copies leaked headless Edge instances):
 // - msedge.exe normally relaunches itself, so the spawned PID exits at once and kill() hits
@@ -17,14 +20,19 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, basename, resolve } from 'node:path';
+import { join, basename, dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decodePng, changedBox, gifEncoder, apngEncoder } from './anim.mjs';
 import { ENCODER_PAGE, muxMp4 } from './mp4.mjs';
+import { topicDir } from './project.mjs';
 
-const [scenarioArg, outArg, baseArg] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const noSheet = args.includes('--no-sheet') && args.splice(args.indexOf('--no-sheet'), 1);
+const topicAt = args.indexOf('--topic'), topic = topicAt >= 0 ? args.splice(topicAt, 2)[1] : undefined;
+if (topic) args.splice(1, 0, topicDir(topic));
+const [scenarioArg, outArg, baseArg] = args;
 if (!scenarioArg || !outArg) {
-    console.error('usage: node shots.mjs <scenario.mjs> <outDir> [baseUrl]');
+    console.error('usage: node shots.mjs <scenario.mjs> --topic <topic> | <outDir> [baseUrl] [--no-sheet]');
     process.exit(2);
 }
 const scenario = await import(pathToFileURL(resolve(scenarioArg)).href);
@@ -100,7 +108,7 @@ const timeoutMs = +(process.env.SHOTS_TIMEOUT ?? 300000);
 setTimeout(() => { console.error(`shots: timed out after ${timeoutMs} ms`); cleanupSync(); process.exit(124); }, timeoutMs).unref();
 
 let ws;
-const shots = [];
+const shots = [], stills = [];
 try {
     // Edge writes the port it picked into <profile>/DevToolsActivePort.
     for (let i = 0; i < 150 && !port; i++) {
@@ -146,7 +154,9 @@ try {
     const save = async (name, clip) => {
         const m = await send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip } : {}), captureBeyondViewport: false });
         if (!m.result?.data) throw new Error(`screenshot failed: ${name}`);
-        return keep(name + '.png', Buffer.from(m.result.data, 'base64'));
+        const file = keep(name + '.png', Buffer.from(m.result.data, 'base64'));
+        stills.push(file);
+        return file;
     };
     const keep = (fileName, data) => {
         const file = join(outDir, fileName);
@@ -242,9 +252,9 @@ try {
         const about = `(${kept.length} distinct of ${frames.length} frames, plays ${span(times.at(-1) + lastDelay)})`;
         for (const f of formats) {
             const data = f === 'mp4' ? await encodeMp4(dir, kept, times, lastDelay) : encoders[f].finish(delays, step.loop === true);
-            console.log('shot', keep(name + FORMATS[f], data), about);
+            console.log('shot', basename(keep(name + FORMATS[f], data)), about);
         }
-        if (step.sheet !== false) console.log('shot', await sheet(name, dir, frames, kept));
+        if (step.sheet !== false) console.log('shot', basename(await sheet(name, dir, frames, kept)));
         rmSync(dir, { recursive: true, force: true });
         await sleep(step.wait ?? 300);
     };
@@ -314,6 +324,34 @@ try {
         }, { width: cols * (tw + 16) + 60, height: Math.ceil(pick.length / cols) * (th + 40) + 120 });
     };
 
+    // Tiles the run's stills into contact sheets at most SIDE px wide and high, so one image shows many.
+    const contactSheets = async () => {
+        const SIDE = 1560, GAP = 12, LABEL = 22, half = (SIDE - 3 * GAP) / 2, sheets = [];
+        let page, x = GAP, y = GAP, rowH = 0;
+        for (const file of [...new Set(stills)]) {
+            const b = readFileSync(file), w0 = b.readUInt32BE(16), h0 = b.readUInt32BE(20);
+            const k = Math.min(1, half / w0, (SIDE - 2 * GAP - LABEL) / h0), w = Math.round(w0 * k), h = Math.round(h0 * k) + LABEL;
+            if (x > GAP && x + w + GAP > SIDE) { x = GAP; y += rowH + GAP; rowH = 0; }
+            if (!page || y + h + GAP > SIDE) { sheets.push(page = { tiles: [], w: 0, h: 0 }); x = GAP; y = GAP; rowH = 0; }
+            page.tiles.push({ file, x, y, w });
+            x += Math.max(w, 160) + GAP; rowH = Math.max(rowH, h);
+            page.w = Math.max(page.w, x); page.h = Math.max(page.h, y + rowH + GAP);
+        }
+        const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+        for (const [i, s] of sheets.entries()) {
+            const html = join(profile, `contact-${i}.html`);
+            writeFileSync(html, `<!doctype html><meta charset="utf-8"><style>body { margin: 0; background: #e4e4e7; font: 600 13px/${LABEL}px 'Segoe UI', system-ui, sans-serif; color: #18181b; }
+  div { position: absolute; white-space: nowrap; } img { display: block; }</style>${s.tiles.map(t => `<div style="left:${t.x}px;top:${t.y}px">${esc(basename(t.file, '.png'))}<img src="${pathToFileURL(t.file).href}" width="${t.w}"></div>`).join('')}`);
+            const out = join(dirname(resolve(scenarioArg)), `${basename(scenarioArg).replace(/\.\w+$/, '')}-sheet${sheets.length > 1 ? `-${i + 1}` : ''}.png`);
+            await withTab(pathToFileURL(html).href, `[...document.images].every(i => i.complete && i.naturalWidth)`, async tab => {
+                const m = await tab.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: s.w, height: s.h, scale: 1 } });
+                if (!m.result?.data) throw new Error('screenshot failed: contact sheet');
+                writeFileSync(out, Buffer.from(m.result.data, 'base64'));
+            }, { width: s.w, height: s.h });
+            console.log(`sheet ${out} (${s.tiles.length} shots)`);
+        }
+    };
+
     const runStep = async step => {
         if (step.nav) {
             await send('Page.navigate', { url: /^[a-z]+:/i.test(step.nav) ? step.nav : base + step.nav });
@@ -355,7 +393,7 @@ try {
                 await sleep(40);
             }
             await sleep(500);
-            if (step.midShot) console.log('shot', await save(step.midShot));
+            if (step.midShot) console.log('shot', basename(await save(step.midShot)));
             if (!step.hold) await mouse('mouseReleased', e.x, e.y);
             await sleep(step.wait ?? 1200);
         } else if (step.release) {
@@ -409,7 +447,7 @@ try {
             await sleep(step.wait ?? 300);
         } else if (step.shot) {
             const clip = step.clip ? await clipOf(step.clip, step.pad) : undefined;
-            console.log('shot', await save(step.shot, clip));
+            console.log('shot', basename(await save(step.shot, clip)));
         } else if (step.record) {
             await record(step);
         } else if (step.wait) {
@@ -422,6 +460,7 @@ try {
 
     const empty = shots.filter(f => statSync(f).size === 0);
     if (empty.length) throw new Error(`empty screenshot(s): ${empty.join(', ')}`);
+    if (!noSheet && new Set(stills).size > 1) await contactSheets().catch(e => console.error('shots: no contact sheet:', e.message));
     console.log(`shots: ${shots.length} file(s) in ${outDir}`);
 } finally {
     try { ws?.close(); } catch { }

@@ -3,30 +3,12 @@ name: mergeclean
 description: Land the current branch locally, then clean up and close the session.
 ---
 
-# mergeclean — land the branch, then clean up
+# mergeclean: land the branch, then clean up
 
-`gitmerge` followed by `cleanup`, with cleanup gated on the landing. Calling this skill is the user's explicit request for cleanup; calling `gitmerge` alone is how they skip it.
+Calling this is the user's explicit request for cleanup. Pass the parameters on: `--squash` | `--rebase` | `--merge`, `--confirm-message`, `--local` and the base branch to `gitmerge`; `--force` to `cleanup`.
 
-Parameters (all passed through):
-- To `gitmerge`: `--squash` | `--rebase` | `--merge`, `--confirm-message`, `--local`, and the base branch if the request names one.
-- To `cleanup`: `--force`.
+1. Run the **`gitmerge` skill**. Keep its report to the outcome line for now.
+2. `landed …`, `already landed`, `committed on …` or `already on …`: run the **`cleanup` skill**. On anything else **don't clean up**: say in one line why it stopped, and that `mergeclean` (or `cleanup`) can run again once it's sorted.
+3. If cleanup settles a loose end by fixing it now, land the fix with `gitmerge` again, same strategy, then let cleanup carry on.
 
-## 1. Land
-
-Run the **`gitmerge` skill** with the parameters it takes. Its questions (conflicts during the sync, then the strategy when in doubt, then the message with `--confirm-message`) come up as usual. Read the outcome from the first line of its report.
-
-## 2. Clean up only if it landed
-
-- `landed …` or `already landed`: go on to step 3.
-- `committed on <base> …` or `already on <base>`: the session worked on the base itself, so its work is on the base now (or already was). Go on to step 3; that is not a reason to stop. Cleanup sees the base branch and leaves branch and worktree alone.
-- Anything else (`not landed: …`, a stop for the user that isn't resolved, a failed verification): **don't run cleanup.** Say in one line why it stopped, and tell the user to run `mergeclean` again (or `cleanup` on its own) once it's sorted. Stop here; the branch, worktree and session stay as they are.
-
-## 3. Clean up
-
-Run the **`cleanup` skill**, passing `--force` if you got it. Its branch check (`landed.ps1`) recognises a squash, rebase or merge landing, so it deletes the branch without asking.
-
-If cleanup's step 0 settles loose ends by fixing them now, those fixes are new commits on the branch and must land "the same way" as the rest: run `gitmerge` again with the strategy step 1 used (pass it explicitly so it doesn't ask again), then let cleanup carry on. A squash adds a second squash commit on top of the first. On the base itself, gitmerge just commits the fixes there.
-
-## 4. Report
-
-Cleanup's final report, headed by gitmerge's outcome line and its strategy and reason. Cleanup gives the report before it archives the session, so it's the last thing the user sees. Nothing is pushed.
+The final report is cleanup's, headed by gitmerge's outcome line with its strategy and reason.

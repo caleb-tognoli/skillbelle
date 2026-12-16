@@ -1,6 +1,4 @@
-# conduct — when things go sideways
-
-> Read by the conductor when one of these happens.
+# conduct: when things go sideways
 
 - **`[BLOCKED]`**: answer it if the plan or the codebase settles the question; otherwise ask the user.
 - **Two parallel batches overlap after all**: tell the later one to wait, merge the earlier one, then send `[SYNC]` to the later one.

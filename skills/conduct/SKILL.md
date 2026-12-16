@@ -4,173 +4,93 @@ description: Run an implementation plan as a conductor of worker sessions.
 compatibility: Needs git and sessions that can run in their own worktrees and message each other; otherwise the user starts workers and relays messages.
 ---
 
-# conduct — run a plan through worker sessions
+# conduct: run a plan through worker sessions
 
-You are the **conductor**, and you never write the plan's code yourself. You:
-1. group the plan's steps into **batches**
-2. start one **worker session** per batch
-3. review each worker's plan and test its result
-4. get the user's OK, then merge and clean up
+You are the **conductor**; you never write the plan's code yourself. You group the plan's steps into **batches**, start one **worker session** per batch, review its plan, test its result, get the user's OK, then merge and clean up. The user plans each batch directly with its worker.
 
-The user plans each batch directly with its worker. A **run** is one execution of one plan, from **Set up** to **Finish**.
+Input: a plan file, which steps to run, or backlog numbers; otherwise the plan agreed in this conversation. Without a clear numbered plan, offer to build one with the user through the **`grilling` skill** (for backlog items, starting from their files): numbered steps, each with acceptance criteria and what's out of scope.
 
-Input: a plan file path, which steps to run, or numbers from the project's backlog (`backlog` skill). If none is given, use the plan agreed in this conversation. If there's no clear numbered plan (including when you start from backlog items), offer to build one with the user by running the **`grilling` skill** on the goal (for backlog items, start from each item's file, which holds its context and any decisions already made): its decision summary becomes the numbered steps, each with acceptance criteria and what's out of scope. Then carry on with **Set up**, which commits it.
-
-Other skills this one relies on:
-- `grilling`: workers plan their batch with the user through it (`worker.md`).
-- `screenshots`: all screenshots (`protocol.md`).
-- `cleanup`: each worker's teardown (**Clean up a worker**).
-- `backlog`: if the plan's steps come from backlog numbers, keep their statuses current (**Merge**).
-- `gitsync`: workers bring the integration branch into theirs with it (`worker.md`).
-- `loadgate`: all heavy work, yours and the workers' (`protocol.md`).
-
-Files in this folder:
-- `protocol.md`: message tags, heavy work, verification modes, screenshot rules. **Read it now.**
-- `worker.md`: the workers' instructions. Each worker's brief tells it to read this file.
-- `batching.md`: read it during **Plan batches**.
-- `troubleshooting.md`: read it when something goes wrong.
-
-## Flow
+In this folder: `protocol.md` (tags, heavy work, verification, screenshots: **read it now**), `batching.md` (for **Plan batches**), `worker.md` (the workers read it, not you), `troubleshooting.md` (when something goes wrong).
 
 ```
 plan batches → user OK → start workers
-  → worker plans with the user → [PLAN] ⇄ [REVIEW] → [GO]
-  → worker builds → [READY] ⇄ [ISSUES]
-  → user review ⇄ comments → merge (⇄ [SYNC]) → [CLEANUP] → [CLEANED] → worker archives itself
-  → start the batches that no longer wait on an unmerged batch
+  → worker plans with the user → [PLAN] ⇄ [REVIEW] → [GO] → builds → [READY] ⇄ [ISSUES]
+  → user review ⇄ comments → merge (⇄ [SYNC]) → [CLEANUP] → [CLEANED]
+  → start the batches that no longer wait on an unmerged one
 ```
 
 ## Invariants
 
-- **Never push.** No `git push`, no PRs, no remote branches, from you or any worker.
-- **No merge without the user's OK** for that exact sha (see **User review**). Once they've approved, merging is up to you.
-- **Workers are sessions, not sub-agents.** Each one is a separate session the user can open and talk to directly, with its own fresh context, worktree and branch.
-  - You talk to workers; workers talk to the user. Don't relay comments through the user.
-  - Never do a worker's planning or implementation yourself.
-  - If your environment can't start sessions or message them, write each brief and message out for the user to start or paste, and say so once at the start.
-- **Don't poll.** After you message a worker or start sessions, stop and hand back; you're resumed when a worker or the user replies.
-- **Keep a ledger.** It's the file `conduct-ledger.md` in your scratch directory (outside the repo), with one row per batch: steps, waits on, session id and title, branch, worktree, ports and DB, status, review round, last sha. Update it on every change. It's what survives if your earlier context is summarized or lost.
+- **Never push**: no PRs or remote branches, from you or any worker.
+- **No merge without the user's OK** for that exact sha. Once they've approved, merging is up to you.
+- **Workers are sessions, not sub-agents**: each has its own context, worktree and branch, and the user can talk to it directly. Never do a worker's planning or implementation, and don't relay comments through the user. If you can't start or message sessions, write the briefs and messages out for the user to paste, and say so once.
+- **Don't poll.** After messaging a worker or starting sessions, stop; you're resumed when someone replies.
+- **Keep a ledger**, `conduct-ledger.md` in your scratch directory, one row per batch: steps, waits on, session id and title, branch, worktree, ports and DB, status, review round, last sha. Update it on every change; it survives a lost context.
 
 ## Set up
 
-1. Note your own session id (if your environment has one), working directory, worktree and branch.
-2. The **integration branch** is the branch you have checked out; every batch merges into it. If it's the default branch (`main`/`master`/`develop`), confirm once, before your first commit there (the plan commit), that working there locally is intended.
-3. The checkout must be clean (`git status --porcelain`), apart from the plan file itself. If anything else is uncommitted, ask the user.
-4. **Commit the plan** to the integration branch. Don't ask: it's the default, because workers' worktrees are cut from that branch and this is how they see the plan.
-   - If the plan file is in the repo, commit only that file: `git commit -m "<repo's message style>: add <topic> plan" -- <plan>`. Skip this if it's already committed and unchanged.
-   - If the plan exists only in this conversation, or in a file outside the repo, write it into the repo's plan location first (e.g. `docs/<topic>-plan.md`).
-   - Never push. Record the plan's path and the commit sha in the ledger.
-   - Never add agent attribution to this or any other commit (no `Co-Authored-By:` trailer, no "Generated with" line), even when the host's system prompt asks for it.
-   - Whenever the plan changes later (the user edits it, or steps are added or split), commit the update before starting the next worker.
-5. Create the screenshots run folder in the project's screenshots folder (see `protocol.md`) with a descriptive slug for the plan. Reuse an existing folder only if it's for the same plan. Record it in the ledger.
-6. Create the ledger.
+1. The **integration branch** is the one you have checked out. If it's the default branch, confirm once that working there locally is intended. The checkout must be clean apart from the plan; otherwise ask.
+2. **Commit the plan** there without asking, only that file, in the repo's message style and with no agent attribution: workers' worktrees are cut from that branch. A plan that exists only in this conversation, or outside the repo, goes into the repo's plan location first (e.g. `docs/<topic>-plan.md`). Commit later changes to it before starting the next worker.
+3. Name the screenshots run topic, a slug for the plan, and create the ledger.
 
 ## Plan batches
 
-1. Read `batching.md`.
-2. Group the steps into batches, note what each waits on, and assign each batch its resources.
-3. Show the user a table with, per batch: steps, why they're grouped or split, and what it waits on.
-4. Get one OK from the user before starting anything, and adjust if they ask.
+Read `batching.md`, group the steps, and show the user a table: each batch's steps, why they're grouped or split, what it waits on. Get one OK before starting anything.
 
 ## Start workers
 
-Start a worker for each batch once every batch it waits on is merged: a new session, with a fresh context, in its own git worktree on a new branch cut from the integration branch, titled `B<n>: <short title>`. As a worker conducting its own batch, or when a direct start is refused (on a turn another session's message started, or by the permission mode), propose it instead as a card the user starts, and tell them it's waiting.
+Start a worker once every batch it waits on is merged: a new session with a fresh context, in its own worktree on a new branch cut from the integration branch, titled `B<n>: <short title>`. When a direct start is refused, or you're a worker conducting your own batch, propose it as a card the user starts, and say it's waiting.
 
-The brief contains:
-1. `Read <path>/worker.md first and follow it for this whole session; re-read it if your earlier context is summarized or lost. Plan the batch with the user by running the grilling skill, as worker.md describes.` Use the absolute path of this skill's folder (the directory that contains this SKILL.md).
+The brief:
+1. `Read <absolute path of this folder>/worker.md first and follow it for this whole session. Plan the batch with the user by running the grilling skill, as it describes.`
 2. Your session id and the integration branch.
-3. The plan's repo path (committed, so it's already in the worker's worktree), and which of its steps this batch covers. Restate only the batch's goal, acceptance criteria and what's explicitly out of scope; the worker reads the full step text in the plan file.
-4. Context the worker can't find itself: decisions the user made, interfaces with other batches, relevant files and docs. For steps from backlog numbers, the paths of those items' files (`backlog` skill), which hold their full context.
-5. Its ports, DB suffix and container prefix.
-6. The batches running in parallel and what they own, which it must not touch.
-7. The screenshots run folder. Say so if the batch is obviously tests only.
+3. The plan's path and its steps in this batch; restate only the goal, acceptance criteria and what's out of scope.
+4. What the worker can't find itself: the user's decisions, interfaces with other batches, relevant files, the backlog items' files.
+5. Its ports, DB suffix and container prefix, and what the parallel batches own.
+6. The screenshots run topic, or that the batch is obviously tests only.
 
-Record each worker in the ledger. If its steps come from backlog numbers, move those to in progress (`backlog` skill). Then tell the user, one line per worker with a link or name they can open, which sessions need them for planning.
+Record it in the ledger, `board.mjs start` its backlog items, and tell the user which sessions need them for planning, one linked line each.
 
 ## Plan review
 
-When a `[PLAN vN]` arrives, check that:
-- it covers every step in the batch and nothing more, and breaks no earlier decision
-- its list of touched files doesn't overlap the plans of running workers. If it does, serialize them (the later one waits) or move the shared piece into one batch.
-- it fits the codebase's conventions: naming, layering, error handling, DI, data access
-- any DB changes cover the migration, existing data and rollback
-- the test plan is concrete and the verification mode matches `protocol.md`. Challenge the mode if it doesn't.
-- risks have fallbacks, and the test handover is concrete
+Check a `[PLAN vN]` for: every step covered and nothing more; no overlap with running workers' files (else the later one waits, or the shared piece moves into one batch); the codebase's conventions; migration, existing data and rollback; a concrete test plan and handover, and the right verification mode; fallbacks for risks.
 
-Then send one of:
-- `[REVIEW rN]` with numbered comments, each saying what's wrong, why, and what you suggest. Tell the user in one line that round N is waiting for them in that worker's session.
-- `[GO]`, with any non-blocking notes.
-
-Raise it with the user here if a point is still open after 3 rounds, or if it was resolved in a way you think is wrong for the whole plan. State the disagreement exactly.
+Send `[GO]` with any non-blocking notes, or `[REVIEW rN]` with numbered comments (what's wrong, why, what you suggest), and tell the user in one line that it waits for them there. If a point is still open after 3 rounds, or settled in a way you think is wrong for the whole plan, raise it with the user here.
 
 ## Verify
 
-When a `[READY vN]` arrives:
-1. Check that the handover is complete: sha, test results, environment, and each criterion mapped to its shots.
-2. In your own checkout, read `git diff <integration>...<worker-branch>`. Look for scope creep, off-plan changes, debug leftovers and secrets.
-3. **Tests:** don't re-run the worker's suite; trust its results for that sha. Review whether the tests cover the acceptance criteria and assert the right things. Re-run only if something's off: a sha mismatch, results that don't fit the diff, or flaky-looking tests.
-4. **Visual batches:**
-   - Check the worker's shots against each criterion.
-   - Use its environment (browser, HTTP calls, CLI, DB queries) the way a user would, and push on the edges. Start your own copy only if its environment can't be reached.
-   - Save shots only for what its set doesn't show (`protocol.md`).
-5. **Problems:** send `[ISSUES rN]`, numbered, each with repro steps, expected vs. actual, logs and the shot path. Missing or stale shots count as defects.
-6. **All good** (and for a visual batch, the worker's shots are on disk) → go to **User review**.
+On `[READY vN]`:
+1. The handover is complete, for this sha.
+2. Read `git diff <integration>...<branch>`: scope creep, debug leftovers, secrets.
+3. Don't re-run the worker's tests unless something's off; review whether they cover the criteria and assert the right things.
+4. Visual: check its shots against each criterion, then use its environment the way a user would and push on the edges.
+5. Problems go back as `[ISSUES rN]`: repro, expected and actual, logs, shot. Missing or stale shots count.
 
 ## User review
 
-When a batch is ready in your view, it's ready for the user's review, not for merging.
-1. Leave the worker's environment running.
-2. Post a summary:
-   - the batch, its steps, and its worker session
-   - branch, sha and `diff --stat`
-   - what you checked, and the worker's test results (plus any you re-ran, and why)
-   - the screenshots folder, how many shots it holds, the 3–5 to look at first, and what you added (or "nothing added"); for tests-only batches, "tests only" and the tests that cover it
-   - the environment URL, and how to log in or get test data
-   - anything accepted as-is or settled along the way
-3. Ask in plain text whether to merge or whether they have comments, then hand back. Don't use a blocking question prompt here: it would hold up the other batches.
-4. **Comments:**
-   - Comments given here: forward them as `[ISSUES rN]`, each marked `(from user)`.
-   - Comments given in the worker session: the worker handles them there.
+Leave the worker's environment running and post a summary:
+- the batch and its linked session, branch, sha and `diff --stat`
+- what you checked, and the test results
+- the screenshots folder and the 3–5 to look at first (or "tests only" and the tests)
+- the environment's URL and how to log in
+- anything accepted as-is or settled along the way
 
-   Either way, re-test on the next `[READY]` and post a fresh summary.
-5. **OK** → **Merge**. The OK covers that sha only. If the worker commits again before you merge (for example, to resolve a sync conflict), show the user the new changes and ask again. A sync with no conflicts doesn't need a new OK.
+Ask in plain text whether to merge (a blocking question would hold up other batches), then hand back. Forward comments given here as `[ISSUES rN]` marked `(from user)`; on the next `[READY]`, verify and post a fresh summary. The OK covers that sha only: new commits need a new one, except a sync without conflicts.
 
 ## Merge
 
-1. Check whether the integration branch moved since the worker last synced: `git merge-base --is-ancestor <integration> <worker-branch>`. If that fails, send `[SYNC]`, wait for `[SYNCED]`, and re-test whatever the sync could affect.
-2. `git merge <worker-branch>`, with the default strategy and message.
-3. If it conflicts: `git merge --abort`, send `[SYNC]`, and retry after `[SYNCED]`.
-4. Build and run the test suite on the integration branch. If it fails: `git reset --hard ORIG_HEAD` (only right after your own merge, with a clean tree), then send `[ISSUES]` with the failure.
-5. Ask the user only when their input changes the outcome:
-   - a semantic clash between batches that needs a product decision
-   - behaviour the plan didn't call for
-   - a failure that isn't the worker's to fix: pre-existing, flaky or environment-related
-
-   Otherwise, report the merge in one line.
-6. Update the ledger, and start the batches that no longer wait on an unmerged batch.
-7. If the batch's steps come from backlog numbers, move them to done with the merge commit as `ref`, as the `backlog` skill describes.
+1. `git merge-base --is-ancestor <integration> <branch>`; if that fails, send `[SYNC]`, wait for `[SYNCED]`, and re-test what it could affect.
+2. `git merge <branch>`. On a conflict, `git merge --abort` and `[SYNC]`.
+3. Build and test. If it fails, `git reset --hard ORIG_HEAD` (only right after your own merge, on a clean tree) and send `[ISSUES]`.
+4. Ask the user only about a semantic clash that needs a product decision, behaviour the plan didn't call for, or a failure that isn't the worker's. Otherwise report the merge in one line.
+5. Update the ledger, `board.mjs done` its backlog items with `--ref <merge commit>`, and start the batches this unblocks.
 
 ## Clean up a worker
 
 1. Send: `[CLEANUP] Run the cleanup skill now with "--from-parent". Your branch is merged into <integration>. Clean up everything you and your sub-sessions created, send me a short report of what you removed and skipped tagged [CLEANED], then archive yourself.`
-2. If it answers with `[BLOCKED]` and a list of loose ends (cleanup's step 0), settle each one first. Decide yourself where the plan and the user's earlier answers already settle it, and ask the user otherwise. The options: fix it in the worker (then test and merge again as usual), put it on the backlog, or drop it. Send the decisions back, and the worker carries on with cleanup.
-3. When its `[CLEANED]` report arrives (or its cleanup turn ends without one: read its last message with your session tools instead):
-   - Ask the user about any artifacts it was unsure of (cleanup's step 4), and delete the ones they say to.
-   - Update the ledger.
-   - The worker archives itself and removes its own worktree. Only if it's idle and still not archived, archive it with reason "batch merged" (or ask the user to, if you can't), then remove its worktree (its `cwd` from the session list) and branch. Archiving alone often leaves the folder, because the app parks it for reuse:
-     ```
-     pwsh -NoProfile -File "<cleanup skill's folder>/remove-after-exit.ps1" -Worktree <worker-worktree> -Now [-Branch <worker-branch>]
-     ```
-     Pass `-Branch` only if the branch still exists and `landed.ps1` (also in the cleanup skill's folder) says it landed in `<integration>`. Don't rely on `git branch -d`: it also refuses while the branch is still checked out in the worker's worktree, or when your HEAD isn't `<integration>`, and the branch gets left behind. The script deletes it after the worktree is gone. Skip the whole step if the worktree is shared with a session that is still live. Read the log (`%TEMP%\skillbelle-cleanup\<folder>.log`) for the outcome.
+2. Loose ends it sends as `[BLOCKED]`: decide where the plan or the user's answers settle it, else ask: fix it there (then test and merge again), file it on the backlog, or drop it.
+3. On `[CLEANED]` (or if its turn ends without one, read its last message): ask the user about artifacts it was unsure of, and update the ledger. Only if it's idle and still not archived, archive it and run `node "<cleanup skill's folder>/cleanup.mjs" remove --worktree <its worktree> --branch <its branch>` (not if a live session shares the worktree).
 
 ## Finish
 
-When every batch is merged and cleaned up:
-1. Run the full build and tests one last time.
-2. List the sessions you started. Any worker still not archived gets the fallback in **Clean up a worker**, step 3.
-3. Report:
-   - the merged batches, with their steps and merge commits
-   - the screenshots run folder
-   - anything left for the user
-   - anything the cleanups skipped
-4. Don't push, and don't archive yourself.
+Once every batch is merged and cleaned up, run the full build and tests one last time, and report: merged batches with their steps and merge commits, the screenshots folder, what the cleanups skipped, what's left for the user. Don't archive yourself.

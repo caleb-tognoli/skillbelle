@@ -55,7 +55,7 @@ if (-not $WaitPid -and -not $Now) {
     while ($p -and -not $session) {
         $x = Get-CimInstance Win32_Process -Filter "ProcessId=$p"
         if (-not $x) { break }
-        if ($x.ProcessId -ne $PID -and $x.Name -match '^(claude|node)(\.exe)?$' -and $x.CommandLine -match 'claude') { $session = $x.ProcessId }
+        if ($x.ProcessId -ne $PID -and $x.Name -match '^(claude|node)(\.exe)?$' -and $x.CommandLine -match 'claude' -and $x.CommandLine -notmatch 'cleanup\.mjs') { $session = $x.ProcessId }
         $p = $x.ParentProcessId
     }
     if (-not $session) { Write-Output 'Could not find the Claude Code session process above this shell; nothing scheduled.'; exit 1 }

@@ -1,27 +1,27 @@
-# backlog: working out areas
+# backlog: areas
 
-Read this when creating a board, adding or splitting areas, or splitting a flat board (`SKILL.md` section 11 says when). Sections 0–2, 8, 9 and the rest of 11 are in `SKILL.md`; file formats are in `format.md`.
+Read this when `board init` reports a monorepo, or the area check (in `board view`, `pick` and `check`) reports something.
 
-## 11. Keep the areas current (continued)
+An area is one part of a monorepo, sized so a brainstorm can read it properly. The board README maps each area's name to its repo paths. An area's folder appears with its first item. `_project` holds repo-wide items (build, CI, conventions) and code no area covers. An item lives in the area that owns most of its work and lists the others in `also`.
 
-### Detect a monorepo
+## Work out the areas
 
-`board.mjs check` applies this for existing boards; use it by hand when creating one. A repo is a monorepo when any of these hold (count tracked files with `git ls-files`, ignoring build output, vendored and generated folders):
+Aim for roughly 500–800 tracked files each (`git ls-files`, without build output, vendored or generated files), and real units of the code:
 
-- two or more independent build roots in different top-level folders: several `*.sln`/`*.slnx`, `package.json` files with their own app or package, several `pyproject.toml`/`Cargo.toml`/`go.mod`/`project.godot`;
-- a workspace manifest: `package.json` `workspaces`, `pnpm-workspace.yaml`, `lerna.json`, `nx.json`, `turbo.json`, `go.work`, a Cargo `[workspace]`;
-- more than ~2,000 tracked files spread over three or more top-level folders of real code.
+1. Start from the top-level folders that hold code. Docs, pipelines, config and scripts get no area.
+2. Split a unit well over the target into its natural children (`modules/`, `packages/`, subprojects with their own manifest); what's left at that level becomes its own area, like `core-base`.
+3. Never split a single project or module just because it's big.
+4. Group small siblings by parent folder or theme (`shared`, `core-identity`).
+5. Name each with a short slug of its paths: `core-chat`, `generator`.
 
-### Work out the areas
+Then `board init --area "core-chat: core/modules/chat" --area "shared: libs/a, libs/b" …` (`_project` is added for you), and show the list once. Don't ask first.
 
-Aim for areas of roughly 500–800 tracked files, each a real unit of the code:
+## What the area check reports
 
-1. Start from the top-level folders that hold code. Folders without code of their own (docs, pipelines, config, scripts) don't get an area: items about them go to the area they concern, or to `_project`.
-2. While a unit is well over the target and has natural children (a `modules/` or `packages/` folder, subprojects with their own manifest or project file), split it into those children. Whatever is left at that level (the core libraries beside `modules/`) becomes its own area, such as `core-base`.
-3. Stop at real units: never split a single project or module because it's big.
-4. Group small siblings (well under the target) into one area instead of giving each its own, by parent folder or by obvious theme (`shared` for a folder of small libraries; `core-identity` for identity, auth and tenancy).
-5. Add `_project`. Name each area (section 0, **Areas**) and record its `paths` in the area map. This creates no folders: an area's folder appears with its first item.
+Changes that move no items happen without asking, in one line. Changes that move items are offered in one short question: before a brainstorm, otherwise at the end. On a no: `board declined [<area>]` (not offered again for 30 days).
 
-### Split a flat board
-
-Work out the area map, set `layout: areas` and write the map. Move every item, in every status, into its home area, placed by `SKILL.md` section 0, **Areas** (an item whose `scope` names an area, or whose `where` is empty, goes by its `scope` or description), creating an area's folder and `README.md` (`format.md`) only when its first item moves in (areas that get no items stay folderless), keeping its status folder and adding the log line `<date> · moved · board split into areas → <area>`. Then remove the old top-level status folders (they're empty now) and report the map and how many items went to each area.
+- **`new area needed`**: work out the area and add it, `board area <name> --paths <a,b>`.
+- **`offer split`** on a flat board: work out the areas, add each with `board area`, then move every item in every status with `board move N… <area>`.
+- **`offer split`** or **`maybe split`** for an area (the latter only if it has natural children): add the new areas, move the items, then `board area <old> --remove`.
+- **`offer merge`** (its code is gone): move its items to the area that now holds the code, or `_project`, then remove it.
+- **`area folder not in the map`**: made by hand; offer to add it.
