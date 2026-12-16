@@ -3,9 +3,10 @@
 // and otherwise only when its declared demand fits beside the running work and the live load allows.
 //
 //   node loadgate.mjs run [--as <preset>] [--cpu %] [--ram GB] [--gpu %] [--disk %] [--exclusive]
-//                         [--est <min>] [--label <text>] [--urgent] [--max-wait <min>]
+//                         [--est <min>] [--label <text>] [--priority <n>] [--pass-overs <n>|null] [--max-wait <min>]
 //                         [--until port:<n>|url:<url>|log:<text>] [--ready-timeout <min>] [--log <file>]
 //                         -- <program> <arg>...  |  -- "<shell command line>"
+//   node loadgate.mjs set <id>... [--priority <n>] [--pass-overs <n>|null] [--any]
 //   node loadgate.mjs status [--mine] [--json | --md <file>]
 //   node loadgate.mjs history [<text>] [--limit <n>] [--all]
 //   node loadgate.mjs config [--set <key>=<value> ...] [--reset]
@@ -24,7 +25,7 @@ const HOME = process.env.SKILLBELLE_HOME ? resolve(process.env.SKILLBELLE_HOME) 
 const DIR = join(HOME, 'loadgate');
 const CONFIG = join(DIR, 'config.json'), STATE = join(DIR, 'state.json'), HISTORY = join(DIR, 'history.jsonl'), LOCK = join(DIR, 'state.lock');
 const RES = ['cpu', 'ram', 'gpu', 'disk'];
-const TICK_MS = 2000, UNKNOWN_EST_MIN = 10, EXIT_MAX_WAIT = 75, HISTORY_MAX_KB = 1024, BUSY_LIMIT_MS = 10 * 60000;
+const TICK_MS = 2000, UNKNOWN_EST_MIN = 10, EXIT_MAX_WAIT = 75, HISTORY_MAX_KB = 1024, PASS_OVERS = 3, BUSY_LIMIT_MS = 10 * 60000;
 
 const PRESETS = {
     build: { cpu: 50, ram: 2, gpu: 0, disk: 30 },
@@ -106,6 +107,20 @@ function parseArgs(argv, flags = []) {
     }
     return { opts, pos, rest };
 }
+// The queue options given, as entry fields. Higher priority goes first; passOvers null is unlimited.
+function queueOptions(opts) {
+    const out = {};
+    if ('priority' in opts) {
+        out.priority = /^[+-]?\d+$/.test(opts.priority ?? '') ? Number(opts.priority) : NaN;
+        if (!Number.isSafeInteger(out.priority)) die('--priority must be a whole number; higher goes first, negative can wait');
+    }
+    if ('pass-overs' in opts) {
+        out.passOvers = opts['pass-overs'] === 'null' ? null : /^\d+$/.test(opts['pass-overs'] ?? '') ? Number(opts['pass-overs']) : NaN;
+        if (!validPassOvers(out.passOvers)) die('--pass-overs must be a whole number from 0, or null for unlimited');
+    }
+    return out;
+}
+const validPassOvers = n => n === null || (Number.isSafeInteger(n) && n >= 0);
 
 // ---------- config, lock, state ----------
 function detect() {
@@ -115,7 +130,7 @@ function defaultConfig() {
     const hw = detect();
     return {
         capacity: { cpu: 100, ram: hw.ramGB, gpu: 100, disk: 100 },
-        passOvers: 3,
+        passOvers: PASS_OVERS,
         settleSeconds: 30,
         historyMaxKB: HISTORY_MAX_KB,
         presets: PRESETS,
@@ -132,6 +147,7 @@ function loadConfig() {
     }
     const cfg = readJson(CONFIG) ?? defaultConfig();
     cfg.presets = { ...PRESETS, ...(cfg.presets ?? {}) };
+    if (!validPassOvers(cfg.passOvers)) cfg.passOvers = PASS_OVERS;
     if (!(cfg.historyMaxKB > 0)) cfg.historyMaxKB = HISTORY_MAX_KB;
     cfg.capacity = { ...defaultConfig().capacity, ...(cfg.capacity ?? {}) };
     return cfg;
@@ -192,8 +208,17 @@ function readState() {
 // An entry lives while its wrapper or its command does.
 function reap(st) { st.entries = st.entries.filter(e => alive(e.pid) || alive(e.childPid)); }
 
-const order = st => st.entries.filter(e => e.state === 'waiting')
-    .sort((a, b) => (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0) || a.enqueuedAt - b.enqueuedAt);
+// Highest priority first, then first come, first served. Requests queued by a version without priorities decide for
+// themselves by age alone, so while one waits, negative counts as 0: else each side could wait for the other to start.
+const queuedByOldVersion = e => e.priority === undefined;
+function order(st) {
+    const waiting = st.entries.filter(e => e.state === 'waiting');
+    const lowest = waiting.some(queuedByOldVersion) ? 0 : -Infinity;
+    const rank = e => Math.max(e.priority ?? 0, lowest);
+    return waiting.sort((a, b) => rank(b) - rank(a) || a.enqueuedAt - b.enqueuedAt);
+}
+// How many requests behind `e` in the queue may start before it.
+const passLimit = (e, cfg) => (e.passOvers === undefined ? cfg.passOvers : e.passOvers) ?? Infinity;
 const running = st => st.entries.filter(e => e.state === 'running');
 
 // ---------- live load ----------
@@ -298,7 +323,7 @@ function waitReason(e, st, cfg, live) {
     if (own) return own;
     for (const ahead of queue.slice(0, idx)) {
         if (!blocker(ahead, st, cfg, live)) return `"${ahead.label}" is ahead and fits`;
-        if (ahead.passedOver >= cfg.passOvers) return `"${ahead.label}" can't be passed over again`;
+        if (ahead.passedOver >= passLimit(ahead, cfg)) return `"${ahead.label}" can't be passed over again`;
     }
     return null;
 }
@@ -424,7 +449,9 @@ function quoteForCmd(a) {
 }
 
 async function cmdRun(argv) {
-    const { opts, rest } = parseArgs(argv, ['exclusive', 'urgent']);
+    const { opts, rest } = parseArgs(argv, ['exclusive']);
+    if ('urgent' in opts) die('--urgent is gone; use --priority <n> (default 0, higher goes first)');
+    const { priority = 0, passOvers } = queueOptions(opts);
     if (!rest || rest.length === 0) die('run needs a command after "--"');
     const { text: command, start: startCommand } = parseCommand(rest);
 
@@ -456,7 +483,7 @@ async function cmdRun(argv) {
 
     const id = randomBytes(3).toString('hex');
     const enqueuedAt = now();
-    const entry = { id, pid: process.pid, childPid: null, session: SESSION, cwd: cwd.replace(/\\/g, '/'), project, label, command, key, preset: presetName, demand, est, estSource, urgent: !!opts.urgent, enqueuedAt, passedOver: 0, state: 'waiting' };
+    const entry = { id, pid: process.pid, childPid: null, session: SESSION, cwd: cwd.replace(/\\/g, '/'), project, label, command, key, preset: presetName, demand, est, estSource, priority, passOvers: passOvers === undefined ? cfg.passOvers : passOvers, enqueuedAt, passedOver: 0, state: 'waiting' };
     removeOldTemps();
 
     let childPid = null;
@@ -567,7 +594,30 @@ async function runUntil(opts, words, env, id, label, record, leave, release, set
     process.exit(0);
 }
 
-// ---------- status, history, config ----------
+// ---------- set, status, history, config ----------
+// Re-ranks waiting requests; each rereads its entry on its next tick.
+function cmdSet(argv) {
+    const { opts, pos } = parseArgs(argv, ['any']);
+    const change = queueOptions(opts);
+    if (!pos.length || !Object.keys(change).length) die('usage: set <id>... [--priority <n>] [--pass-overs <n>|null] [--any]');
+    const cfg = loadConfig(), isMine = ownership();
+    const out = withState(st => {
+        const found = pos.map(id => st.entries.find(e => e.id === id));
+        for (const [i, e] of found.entries()) {
+            if (!e) return { error: `no request ${pos[i]} in the queue` };
+            if (e.state !== 'waiting') return { error: `"${e.label}" is already running` };
+            if (!opts.any && !isMine(e)) return { error: `"${e.label}" was queued by another session; only with --any, when the user asks for it` };
+            if (queuedByOldVersion(e)) return { error: `"${e.label}" was queued by an older loadgate and can't be changed` };
+        }
+        for (const e of found) Object.assign(e, change);
+        const queue = order(st);
+        return { lines: found.map(e => `${e.id} "${e.label}": #${queue.indexOf(e) + 1} of ${queue.length}, priority ${e.priority}, ${passedText(e, cfg)}`) };
+    });
+    if (out.error) die(`${out.error}; nothing changed`);
+    console.log(out.lines.join('\n'));
+}
+const passedText = (e, cfg) => `passed over ${e.passedOver}/${Number.isFinite(passLimit(e, cfg)) ? passLimit(e, cfg) : 'unlimited'}`;
+const typeText = e => e.priority ? `${e.preset}, priority ${e.priority}` : e.preset;
 async function cmdStatus(argv) {
     const { opts } = parseArgs(argv, ['mine', 'json']);
     if ('md' in opts && (!opts.md || opts.md.startsWith('--'))) die('--md needs a file path');
@@ -605,7 +655,7 @@ async function cmdStatus(argv) {
         const row = (e, cells) => `| ${cells.map(c => isMine(e) && c ? `**${esc(c)}**` : esc(c)).join(' | ')} |`;
         const rows = [...running(st), ...queue].filter(e => entries.includes(e)).map(e => e.state === 'running'
             ? row(e, ['\u25b6', e.label, e.preset, `${fmtMin(now() - e.startedAt)} of ~${e.est ?? '?'}m`, 'running', endText(e).replace(/^done /, ''), where(e), ''])
-            : row(e, [queue.indexOf(e) + 1, e.label, e.urgent ? `${e.preset}, urgent` : e.preset, fmtMin(now() - e.enqueuedAt), startText(e).slice(6), endText(e).replace(/^done /, ''), where(e), waitReason(e, st, cfg, liveLoad) ?? '']));
+            : row(e, [queue.indexOf(e) + 1, e.label, typeText(e), fmtMin(now() - e.enqueuedAt), startText(e).slice(6), endText(e).replace(/^done /, ''), where(e), waitReason(e, st, cfg, liveLoad) ?? '']));
         const file = resolve(opts.md);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, [
@@ -627,7 +677,7 @@ async function cmdStatus(argv) {
     }
     for (const e of queue.filter(x => entries.includes(x))) {
         const why = waitReason(e, st, cfg, liveLoad);
-        console.log(`${mark(e)}waiting  ${e.id} #${queue.indexOf(e) + 1} "${e.label}" [${e.preset}${e.urgent ? ', urgent' : ''}] waited ${fmtMin(now() - e.enqueuedAt)}, ${startText(e)}, ${endText(e)}, passed over ${e.passedOver}/${cfg.passOvers}${why ? `; ${why}` : ''} in ${where(e)}`);
+        console.log(`${mark(e)}waiting  ${e.id} #${queue.indexOf(e) + 1} "${e.label}" [${typeText(e)}] waited ${fmtMin(now() - e.enqueuedAt)}, ${startText(e)}, ${endText(e)}, ${passedText(e, cfg)}${why ? `; ${why}` : ''} in ${where(e)}`);
     }
     if (!entries.length) { console.log(opts.mine ? `nothing gated from ${whose}` : 'nothing gated is running or waiting'); return; }
     console.log(`from ${whose}${own.length ? ' (marked >)' : ''}: ${own.map(ownText).join('; ') || 'nothing'}`);
@@ -652,7 +702,7 @@ function cmdConfig(argv) {
     for (const kv of opts.set) {
         const m = /^([\w.]+)=(.+)$/.exec(kv ?? '');
         if (!m) die(`--set takes <key>=<value>, e.g. capacity.ram=12 or presets.build.ram=3`);
-        const path = m[1].split('.'), val = isNaN(Number(m[2])) ? (m[2] === 'true' ? true : m[2] === 'false' ? false : m[2]) : Number(m[2]);
+        const path = m[1].split('.'), val = isNaN(Number(m[2])) ? (m[2] === 'true' ? true : m[2] === 'false' ? false : m[2] === 'null' ? null : m[2]) : Number(m[2]);
         let o = cfg;
         for (const p of path.slice(0, -1)) o = o[p] ??= {};
         o[path.at(-1)] = val;
@@ -666,10 +716,11 @@ function cmdConfig(argv) {
 const [cmd, ...args] = process.argv.slice(2);
 try {
     if (cmd === 'run') await cmdRun(args);
+    else if (cmd === 'set') cmdSet(args);
     else if (cmd === 'status') await cmdStatus(args);
     else if (cmd === 'history') cmdHistory(args);
     else if (cmd === 'config') cmdConfig(args);
     else if (cmd === '_sample') await sampler();
     else if (cmd === '_host') hostParent(args);
-    else die('usage: loadgate.mjs run|status|history|config (see the header of this file)');
+    else die('usage: loadgate.mjs run|set|status|history|config (see the header of this file)');
 } catch (e) { die(e instanceof Busy ? e.message : e.stack ?? String(e), 1); }

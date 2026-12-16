@@ -21,7 +21,7 @@ Comments and issues are numbered `rN.1`, `rN.2`, …; ones the user gives in a w
 
 ## Heavy work
 
-Both sides run all heavy work (builds, test suites, hosts, screenshot runs) through the **`loadgate` skill**, labelled with the batch (`B3: full tests`, `conductor: …`). The conductor's post-merge checks are `--urgent`.
+Both sides run all heavy work (builds, test suites, hosts, screenshot runs) through the **`loadgate` skill**, labelled with the batch (`B3: full tests`, `conductor: …`). The conductor's post-merge checks are `--priority 10`.
 
 ## Verification mode
 

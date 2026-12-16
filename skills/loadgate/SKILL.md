@@ -6,7 +6,7 @@ compatibility: Node.js 18+. Live CPU and RAM readings on any OS; live GPU and di
 
 # loadgate: one queue for the machine's heavy work
 
-All sessions and projects on the machine share one queue. Work starts at once when nothing gated is running; otherwise it joins when its declared demand fits beside what's running and the live load allows. First come, first served, with limited backfill.
+All sessions and projects on the machine share one queue. Work starts at once when nothing gated is running; otherwise it joins when its declared demand fits beside what's running and the live load allows. Higher priority goes first, then first come, first served, with limited backfill.
 
 **Gate** anything that loads the machine (several cores, GBs of RAM, GPU, heavy disk) for more than a moment: if you'd run it in the background or give it a longer-than-default timeout, gate it. Judge the whole command: a quick test run that builds first counts as long.
 
@@ -33,12 +33,15 @@ node "<skill>/loadgate.mjs" run --as <preset> --est <minutes> --label "<what it 
 
 - `--est <minutes>`: always pass it; you know whether this is a filtered run, a cold build or the full suite. If unsure, `history [<text>]` shows this project's recent runs, estimated and actual.
 - `--label`: what others see in the queue (`B3 full tests`).
-- `--urgent`: front of the queue. Only for work other sessions are blocked on.
+- `--priority <n>`: any whole number, default 0; higher goes first. Above 0 only for work other sessions are blocked on (`10`) or when the user says so; below 0 for work that can wait.
+- `--pass-overs <n>|null`: how many requests behind this one in the queue may start before it while it doesn't fit (default 3). `0` lets none through, `null` any number: pass it for batches that can wait as long as needed. Higher-priority requests never count.
 - `--until port:<n>|url:<url>|log:<text>`: for a long-running host. The gate holds the slot only while it starts, then returns and leaves it running, printing its pid. Its output goes to `--log <file>` (your scratch directory); `--ready-timeout <min>` defaults to 60. Start it in the background, and stop its whole process tree yourself when you're done.
 
 ## The queue
 
 When the user invokes this skill without arguments or asks about the queue, run `status --md <scratch directory>/loadgate-status.md` (the system temp directory if you have none) and reply with a link to the file and the printed summary; don't retype the table. Otherwise run `status --mine` only before you report a wait, not in a loop. `>` marks this session's requests; `+` after a time means it may be later.
+
+`set <id>... --priority <n> --pass-overs <n>|null` re-ranks this session's waiting requests (ids are in `status`). Add `--any` for another session's only when the user asks.
 
 ## Machine config
 
