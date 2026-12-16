@@ -4,9 +4,9 @@
 //
 //   node loadgate.mjs run [--as <preset>] [--cpu %] [--ram GB] [--gpu %] [--disk %] [--exclusive]
 //                         [--est <min>] [--label <text>] [--priority <n>] [--pass-overs <n>|null] [--max-wait <min>]
-//                         [--until port:<n>|url:<url>|log:<text>] [--ready-timeout <min>] [--log <file>]
+//                         [--timeout <min>] [--until port:<n>|url:<url>|log:<text>] [--ready-timeout <min>] [--log <file>]
 //                         -- <program> <arg>...  |  -- "<shell command line>"
-//   node loadgate.mjs set <id>... [--priority <n>] [--pass-overs <n>|null] [--any]
+//   node loadgate.mjs set <id>... [--priority <n>] [--pass-overs <n>|null] [--timeout <min>] [--any]
 //   node loadgate.mjs status [--mine] [--json | --md <file>]
 //   node loadgate.mjs history [<text>] [--limit <n>] [--all]
 //   node loadgate.mjs config [--set <key>=<value> ...] [--reset]
@@ -25,7 +25,10 @@ const HOME = process.env.SKILLBELLE_HOME ? resolve(process.env.SKILLBELLE_HOME) 
 const DIR = join(HOME, 'loadgate');
 const CONFIG = join(DIR, 'config.json'), STATE = join(DIR, 'state.json'), HISTORY = join(DIR, 'history.jsonl'), LOCK = join(DIR, 'state.lock');
 const RES = ['cpu', 'ram', 'gpu', 'disk'];
-const TICK_MS = 2000, UNKNOWN_EST_MIN = 10, EXIT_MAX_WAIT = 75, HISTORY_MAX_KB = 1024, PASS_OVERS = 3, BUSY_LIMIT_MS = 10 * 60000;
+const TICK_MS = 2000, UNKNOWN_EST_MIN = 10, HISTORY_MAX_KB = 1024, PASS_OVERS = 3, BUSY_LIMIT_MS = 10 * 60000;
+const EXIT_MAX_WAIT = 75, EXIT_SLEPT = 76, EXIT_STOPPED = 124;
+// When a run is stopped: at `timesEstimate` times its estimate but at least `extraMinutes` past it, or at `noEstimateMinutes`.
+const STOP_AFTER = { timesEstimate: 4, extraMinutes: 30, noEstimateMinutes: 240 };
 
 const PRESETS = {
     build: { cpu: 50, ram: 2, gpu: 0, disk: 30 },
@@ -91,6 +94,20 @@ function removeOldTemps() {
 const readdirSafe = d => { try { return readdirSync(d).map(f => join(d, f)); } catch { return []; } };
 function spinWait(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 
+// Counts only the time the machine was awake: a tick that comes far too late means it slept in between.
+class AwakeClock {
+    constructor() { this.start = this.last = now(); this.slept = 0; }
+    // `late` is the longest gap that can be normal here: short after a timer, longer after work that may wait for the lock.
+    tick(late = 10000) {
+        const t = now(), gap = t - this.last;
+        this.last = t;
+        if (gap > late) this.slept += gap;
+    }
+    elapsed() { return now() - this.start - this.slept; }
+}
+// Time `e` has been running, or waiting, without the time its machine slept.
+const elapsed = e => now() - (e.state === 'running' ? e.startedAt : e.enqueuedAt) - (e.slept ?? 0);
+
 // ---------- args ----------
 function parseArgs(argv, flags = []) {
     const opts = { set: [] }, pos = [];
@@ -121,6 +138,12 @@ function queueOptions(opts) {
     return out;
 }
 const validPassOvers = n => n === null || (Number.isSafeInteger(n) && n >= 0);
+// The minutes given with --<name>, or null without it.
+function minutesOption(opts, name) {
+    if (!(name in opts)) return null;
+    if (!(Number(opts[name]) > 0)) die(`--${name} must be minutes > 0`);
+    return Number(opts[name]);
+}
 
 // ---------- config, lock, state ----------
 function detect() {
@@ -132,6 +155,8 @@ function defaultConfig() {
         capacity: { cpu: 100, ram: hw.ramGB, gpu: 100, disk: 100 },
         passOvers: PASS_OVERS,
         settleSeconds: 30,
+        stopAfter: STOP_AFTER,
+        keepAwake: true,
         historyMaxKB: HISTORY_MAX_KB,
         presets: PRESETS,
         detected: hw,
@@ -149,6 +174,9 @@ function loadConfig() {
     cfg.presets = { ...PRESETS, ...(cfg.presets ?? {}) };
     if (!validPassOvers(cfg.passOvers)) cfg.passOvers = PASS_OVERS;
     if (!(cfg.historyMaxKB > 0)) cfg.historyMaxKB = HISTORY_MAX_KB;
+    cfg.stopAfter = { ...STOP_AFTER, ...cfg.stopAfter };
+    for (const k in STOP_AFTER) if (!(cfg.stopAfter[k] > 0)) cfg.stopAfter[k] = STOP_AFTER[k];
+    cfg.keepAwake ??= true;
     cfg.capacity = { ...defaultConfig().capacity, ...(cfg.capacity ?? {}) };
     return cfg;
 }
@@ -157,11 +185,17 @@ function loadConfig() {
 const LOCK_TAKEN = WIN ? ['EEXIST', 'EPERM', 'EACCES', 'EBUSY'] : ['EEXIST'];
 function lock() {
     const start = now();
+    // Stale once this process has seen the same lock for 10 s of its own waiting; by the file's age, every lock looks stale after a sleep.
+    let seen = null, waits = 0;
     for (;;) {
         try { mkdirSync(LOCK); return; }
         catch (e) {
             if (!LOCK_TAKEN.includes(e.code)) throw e;
-            try { if (now() - statSync(LOCK).mtimeMs > 10000) rmSync(LOCK, { recursive: true, force: true }); } catch { /* gone */ }
+            try {
+                const at = statSync(LOCK).mtimeMs;
+                if (at !== seen) { seen = at; waits = 0; }
+                else if (++waits > 400) rmSync(LOCK, { recursive: true, force: true });
+            } catch { /* gone */ }
             if (now() - start > 30000) throw new Busy(`can't take ${LOCK} (${e.code})`);
             spinWait(25);
         }
@@ -250,9 +284,13 @@ function freeRamGB() {
 const freshReadings = st => (st.readings && now() - st.readings.at < 20000) ? st.readings : null;
 function ensureSampler(st) {
     if (!WIN || alive(st.sampler?.pid)) return;
-    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '_sample'], { detached: true, stdio: 'ignore', windowsHide: true });
+    st.sampler = { pid: spawnHelper('_sample'), startedAt: now() };
+}
+// A background process all requests share. It starts in the home folder, so it never keeps a project folder in use.
+function spawnHelper(name) {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), name], { detached: true, stdio: 'ignore', windowsHide: true, cwd: homedir() });
     child.unref();
-    st.sampler = { pid: child.pid, startedAt: now() };
+    return child.pid;
 }
 async function sampler() {
     const ps = [
@@ -289,6 +327,89 @@ async function sampler() {
             skipBusy(() => { withState(s => { if (s.sampler?.pid === process.pid) delete s.sampler; }); stop(); });
         }
     }
+}
+
+// ---------- keeping the machine awake ----------
+// One shared process holds off idle sleep while anything gated runs or waits. It lives in the state as `awake`:
+// its pid, when it last reported, and `hold`: starting, held, battery or unavailable.
+const keeperLives = st => alive(st.awake?.pid) && now() - st.awake.at < 90000;
+const keepAwakeOn = () => skipBusy(() => readJson(CONFIG))?.keepAwake !== false;
+function ensureKeeper(st) {
+    if (keeperLives(st) || !keepAwakeOn()) return;
+    st.awake = { pid: spawnHelper('_awake'), at: now(), hold: 'starting' };
+}
+// Windows: a power request, as SetThreadExecutionState makes but with a name in "powercfg /requests". It ends with its process,
+// and the process ends when its stdin closes, so nothing is left when the keeper dies.
+const WIN_HOLD = `
+$ErrorActionPreference='Stop'
+Add-Type -Namespace Loadgate -Name Power -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct Reason { public uint Version; public uint Flags; public string Text; }
+[StructLayout(LayoutKind.Sequential)] public struct Status { public byte Ac, Battery, Percent, Saver; public uint Life, Full; }
+[DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern IntPtr PowerCreateRequest(ref Reason r);
+[DllImport("kernel32.dll", SetLastError=true)] public static extern bool PowerSetRequest(IntPtr h, int type);
+[DllImport("kernel32.dll", SetLastError=true)] public static extern bool PowerClearRequest(IntPtr h, int type);
+[DllImport("kernel32.dll")] public static extern bool GetSystemPowerStatus(out Status s);
+'@
+$r=New-Object Loadgate.Power+Reason; $r.Flags=1; $r.Text='loadgate: gated work is running or waiting'
+$h=[Loadgate.Power]::PowerCreateRequest([ref]$r)
+$s=New-Object Loadgate.Power+Status
+$end=[Console]::OpenStandardInput().ReadAsync((New-Object byte[] 1),0,1)
+$held=$null
+do {
+  [void][Loadgate.Power]::GetSystemPowerStatus([ref]$s)
+  $want=$s.Ac -ne 0
+  if($want -ne $held){
+    if($want){ if(-not [Loadgate.Power]::PowerSetRequest($h,1)){ exit 1 } } elseif($held){ [void][Loadgate.Power]::PowerClearRequest($h,1) }
+    $held=$want
+    [Console]::Out.WriteLine($(if($held){'held'}else{'battery'})); [Console]::Out.Flush()
+  }
+} until($end.Wait(5000))`;
+// Elsewhere: a command that holds while it runs, and ends when the keeper does.
+const UNIX_HOLD = platform() === 'darwin' ? ['caffeinate', '-i', '-w', String(process.pid)]
+    : ['systemd-inhibit', '--what=idle', '--who=loadgate', '--why=gated work is running or waiting', '--mode=block', 'cat'];
+function onMains() {
+    if (platform() === 'darwin') return !/'Battery Power'/.test(spawnSync('pmset', ['-g', 'batt'], { encoding: 'utf8' }).stdout ?? '');
+    const read = (dir, f) => { try { return readFileSync(join(dir, f), 'utf8').trim(); } catch { return ''; } };
+    const supplies = readdirSafe('/sys/class/power_supply');
+    const mains = supplies.filter(d => read(d, 'type') === 'Mains');
+    return mains.length ? mains.some(d => read(d, 'online') === '1') : !supplies.some(d => read(d, 'status') === 'Discharging');
+}
+async function keeper() {
+    let hold = 'starting', holder = null, saved = null, savedAt = 0, idleSince = null;
+    const letGo = () => { const h = holder; holder = null; if (h) { h.stdin.end(); if (!WIN) h.kill(); } };
+    const stop = () => { letGo(); process.exit(0); };
+    const start = (file, args) => {
+        const h = holder = spawn(file, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+        // A holder that worked and died is started again, with a new keeper; one that never worked isn't.
+        const ended = () => { if (holder !== h) return; if (WIN && hold !== 'starting') process.exit(1); holder = null; hold = 'unavailable'; };
+        h.on('error', ended); h.on('exit', ended); h.stdin.on('error', () => { /* it has ended */ });
+        return h;
+    };
+    if (WIN) start('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIN_HOLD]).stdout.on('data', d => { hold = String(d).trim().split(/\s+/).at(-1); });
+    for (;;) {
+        if (!WIN && hold !== 'unavailable') {
+            const want = onMains();
+            if (want && !holder) start(UNIX_HOLD[0], UNIX_HOLD.slice(1));
+            if (!want) letGo();
+            hold = want ? 'held' : 'battery';
+        }
+        await sleep(TICK_MS);
+        const st = skipBusy(readState);
+        if (!st) continue;
+        if (st.awake?.pid !== process.pid) stop();
+        idleSince = st.entries.length ? null : (idleSince ?? now());
+        // A minute's grace: the session that ran the last job may be about to queue the next.
+        if ((idleSince && now() - idleSince > 60000) || !keepAwakeOn()) {
+            skipBusy(() => { withState(s => { if (s.awake?.pid === process.pid) delete s.awake; }); stop(); });
+        } else if (hold !== saved || now() - savedAt > 30000) {
+            skipBusy(() => { withState(s => { if (s.awake?.pid === process.pid) Object.assign(s.awake, { hold, at: now() }); }); saved = hold; savedAt = now(); });
+        }
+    }
+}
+function awakeText(st, cfg) {
+    if (!cfg.keepAwake) return 'not kept awake (keepAwake is off in the config)';
+    if (!keeperLives(st)) return 'not kept awake';
+    return { held: 'kept awake', battery: 'not kept awake (on battery)', unavailable: 'not kept awake (no way to do it found here)' }[st.awake.hold] ?? 'about to be kept awake';
 }
 
 // ---------- admission ----------
@@ -385,16 +506,20 @@ function pruneHistory(maxBytes) {
     replaceFile(HISTORY, kept.reverse().join(''));
 }
 function historyMedian(project, key) {
-    const runs = readHistory().filter(h => h.project === project && h.key === key);
+    const runs = readHistory().filter(h => h.project === project && h.key === key && h.exit !== EXIT_STOPPED);   // a stopped run's time says nothing
     const ok = runs.filter(h => h.exit === 0);
     const pick = (ok.length ? ok : runs).slice(-5).map(h => h.minutes).sort((a, b) => a - b);
     return pick.length ? Math.max(0.1, round1(pick[Math.floor(pick.length / 2)])) : null;
 }
+// Minutes after which a run with this estimate is stopped.
+const stopAfter = (est, { stopAfter: s }) => est == null ? s.noEstimateMinutes : round1(Math.max(est * s.timesEstimate, est + s.extraMinutes));
+// When running `e` is stopped; NaN for one of an older version, which has no limit.
+const stopsAt = e => e.startedAt + (e.slept ?? 0) + e.timeout * 60000;
 // Expected start and end per entry, from declared demand and estimates only (live load ignored).
 // `unknown` and `endUnknown` mark times that rest on a missing estimate.
 function forecast(st, cfg) {
     const t0 = now(), out = new Map();
-    const active = running(st).map(e => ({ demand: e.demand, end: Math.max(t0 + 60000, e.startedAt + (e.est ?? UNKNOWN_EST_MIN) * 60000), unknown: e.est == null }));
+    const active = running(st).map(e => ({ demand: e.demand, end: Math.max(t0 + 60000, e.startedAt + (e.slept ?? 0) + (e.est ?? UNKNOWN_EST_MIN) * 60000), unknown: e.est == null }));
     running(st).forEach((e, i) => out.set(e.id, { at: e.startedAt, unknown: false, end: active[i].end, endUnknown: active[i].unknown }));
     for (const w of order(st)) {
         let t = t0, unknown = false;
@@ -415,10 +540,13 @@ function forecast(st, cfg) {
 }
 
 // ---------- run ----------
-function killTree(pid) {
+function killTree(pid, sig = 'SIGTERM') {
     if (!pid) return;
-    if (WIN) spawnSync('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore' });
-    else { try { process.kill(-pid, 'SIGTERM'); } catch { try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ } } }
+    if (WIN) spawnSync('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true });
+    else { try { process.kill(-pid, sig); } catch { try { process.kill(pid, sig); } catch { /* gone */ } } }
+}
+function onStopSignal(fn) {
+    for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) { try { process.on(s, fn); } catch { /* unsupported */ } }
 }
 // The words after "--": a single one is a shell command line, several are a program and its exact arguments.
 // `text` is what the queue and the history show.
@@ -448,6 +576,47 @@ function quoteForCmd(a) {
     return `"${a.replace(/(\\*)"/g, '$1$1""').replace(/(\\*)%/g, '$1$1"^%"').replace(/\\+$/, '$&$&')}"`;
 }
 
+// Whether request `id` still has its slot. Programs a gated run left behind keep its LOADGATE_HELD after that.
+async function holdsSlot(id) {
+    for (;;) {
+        const st = skipBusy(readState);
+        if (st) return running(st).some(e => e.id === id);
+        await sleep(TICK_MS);
+    }
+}
+// A run inside a gated run: no second wait, and the outer run's slot and entry stay as they are.
+function runNested(opts, words, startCommand, outer, label) {
+    const ignored = ['as', ...RES, 'exclusive', 'priority', 'pass-overs', 'max-wait', ...(opts.until ? [] : ['est'])].filter(o => o in opts);
+    log(`"${label}" starts at once, inside gated run ${outer}${ignored.length ? `; ignored there: ${ignored.map(o => `--${o}`).join(', ')}` : ''}`);
+    const clock = new AwakeClock(), est = minutesOption(opts, 'est');
+    const timeout = (opts.until ? minutesOption(opts, 'ready-timeout') : null) ?? minutesOption(opts, 'timeout') ?? (opts.until ? stopAfter(est, loadConfig()) : Infinity);
+    let childPid = null;
+    const job = {
+        id: randomBytes(3).toString('hex'), label, clock, env: process.env, limit: () => timeout,
+        started(pid) { childPid = pid; },
+        over() { clock.tick(); return clock.elapsed() > timeout * 60000; },
+        nested: true, finish: exit => exit, leave() {}, async release() {}, failed() {},
+    };
+    if (timeout < Infinity) onStopSignal(() => { killTree(childPid); process.exit(130); });
+    if (opts.until) return runUntil(opts, words, job);
+    supervise(startCommand({ stdio: 'inherit', detached: !WIN && timeout < Infinity }), job);
+}
+// Waits for `child` and exits as it did, or stops it once the job is over its limit.
+function supervise(child, job) {
+    job.started(child.pid);
+    let stopping = false;
+    const end = exit => process.exit(job.finish(exit));
+    child.on('error', err => { log(`could not start: ${err.message}`); job.leave(); process.exit(127); });
+    child.on('exit', (code, sig) => end(stopping ? EXIT_STOPPED : code ?? (sig ? 1 : 0)));
+    setInterval(() => {
+        if (stopping || !job.over()) return;
+        stopping = true;
+        log(`stopping "${job.label}": it ran for ${fmtMin(job.clock.elapsed())}, its limit is ${job.limit()}m. If it was healthy, run it again with a higher --timeout`);
+        killTree(child.pid);
+        setTimeout(() => { killTree(child.pid, 'SIGKILL'); end(EXIT_STOPPED); }, 10000);
+    }, TICK_MS);
+}
+
 async function cmdRun(argv) {
     const { opts, rest } = parseArgs(argv, ['exclusive']);
     if ('urgent' in opts) die('--urgent is gone; use --priority <n> (default 0, higher goes first)');
@@ -455,12 +624,10 @@ async function cmdRun(argv) {
     if (!rest || rest.length === 0) die('run needs a command after "--"');
     const { text: command, start: startCommand } = parseCommand(rest);
 
-    if (process.env.LOADGATE_HELD) {   // already inside a gated run: no second wait
-        const child = startCommand({ stdio: 'inherit' });
-        child.on('error', err => { log(`could not start: ${err.message}`); process.exit(127); });
-        child.on('exit', (code, sig) => process.exit(code ?? (sig ? 1 : 0)));
-        return;
-    }
+    const label = (opts.label ?? command).replace(/\s+/g, ' ').slice(0, 60);
+    if (opts.until && !/^(port|url|log):./.test(opts.until)) die('--until takes port:<n>, url:<url> or log:<text>');
+    const outer = process.env.LOADGATE_HELD;
+    if (outer && await holdsSlot(outer)) return runNested(opts, rest, startCommand, outer, label);
 
     const cfg = loadConfig();
     const presetName = opts.as ?? 'build';
@@ -475,34 +642,34 @@ async function cmdRun(argv) {
     const cwd = process.cwd();
     const { project, top } = projectRoot(cwd);
     const key = commandKey(command, top) + (opts.until ? ` [until ${opts.until}]` : '');
-    let est = opts.est != null ? Number(opts.est) : null, estSource = 'caller';
-    if (est != null && !(est > 0)) die('--est must be minutes > 0');
+    let est = minutesOption(opts, 'est'), estSource = 'caller';
     if (est == null) { est = skipBusy(() => historyMedian(project, key)) ?? null; estSource = est == null ? 'unknown' : 'history'; }
-    const label = (opts.label ?? command).replace(/\s+/g, ' ').slice(0, 60);
+    let timeout = (opts.until ? minutesOption(opts, 'ready-timeout') : null) ?? minutesOption(opts, 'timeout') ?? stopAfter(est, cfg);
     const maxWait = opts['max-wait'] != null ? Number(opts['max-wait']) * 60000 : null;
 
     const id = randomBytes(3).toString('hex');
     const enqueuedAt = now();
-    const entry = { id, pid: process.pid, childPid: null, session: SESSION, cwd: cwd.replace(/\\/g, '/'), project, label, command, key, preset: presetName, demand, est, estSource, priority, passOvers: passOvers === undefined ? cfg.passOvers : passOvers, enqueuedAt, passedOver: 0, state: 'waiting' };
+    const entry = { id, pid: process.pid, childPid: null, session: SESSION, cwd: cwd.replace(/\\/g, '/'), project, label, command, key, preset: presetName, demand, est, estSource, priority, passOvers: passOvers === undefined ? cfg.passOvers : passOvers, timeout, enqueuedAt, slept: 0, passedOver: 0, state: 'waiting' };
     removeOldTemps();
 
     let childPid = null;
     const remove = st => { st.entries = st.entries.filter(e => e.id !== id); };
     const leave = () => skipBusy(() => withState(remove));   // if it fails, the entry goes once this process has ended
-    const onSignal = () => { if (childPid) killTree(childPid); try { leave(); } catch { /* best effort */ } process.exit(130); };
-    for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) { try { process.on(s, onSignal); } catch { /* unsupported */ } }
+    onStopSignal(() => { if (childPid) killTree(childPid); try { leave(); } catch { /* best effort */ } process.exit(130); });
 
-    const meter = new CpuMeter();
+    const meter = new CpuMeter(), waiting = new AwakeClock();
     let lastReport = '', lastReportAt = 0, busySince = null;
     for (;;) {
         meter.tick();
         const attempt = () => withState(st => {
             if (!st.entries.some(e => e.id === id)) st.entries.push({ ...entry });   // a copy: a failed write must leave `entry` waiting
+            st.entries.find(e => e.id === id).slept = waiting.slept;
+            ensureKeeper(st);
             const live = { ram: freeRamGB(), cpuIdle: meter.idle(), readings: freshReadings(st) };
             const d = decide(st, id, cfg, live);
             if (d.start) {
                 const me = st.entries.find(e => e.id === id);
-                me.state = 'running'; me.startedAt = now();
+                me.state = 'running'; me.startedAt = now(); me.slept = 0;
             } else {
                 if (running(st).length > 0) ensureSampler(st);
                 d.eta = forecast(st, cfg).get(id);
@@ -519,7 +686,8 @@ async function cmdRun(argv) {
             res = { start: false, reason: `${e.message}; trying again` };
         }
         if (res.start) break;
-        if (maxWait != null && now() - enqueuedAt > maxWait) { leave(); log(`gave up after waiting ${fmtMin(now() - enqueuedAt)} (--max-wait): ${res.reason}`); process.exit(EXIT_MAX_WAIT); }
+        waiting.tick(60000);
+        if (maxWait != null && waiting.elapsed() > maxWait) { leave(); log(`gave up after waiting ${fmtMin(waiting.elapsed())} (--max-wait): ${res.reason}`); process.exit(EXIT_MAX_WAIT); }
         const report = `${res.position}|${res.reason.replace(/[\d.]+/g, '#')}`;
         if (report !== lastReport || now() - lastReportAt > 10 * 60000) {
             const eta = res.eta ? `, start in ~${fmtMin(res.eta.at - now())}${res.eta.unknown ? '+' : ''}` : '';
@@ -527,26 +695,42 @@ async function cmdRun(argv) {
             lastReport = report; lastReportAt = now();
         }
         await sleep(TICK_MS);
+        const slept = waiting.slept;
+        waiting.tick();
+        if (waiting.slept > slept) busySince = null;
     }
-    const startedAt = now();
-    const waited = startedAt - enqueuedAt;
+    const clock = new AwakeClock(), waited = waiting.elapsed();
     log(`started "${label}"${waited > 3000 ? ` after waiting ${fmtMin(waited)}` : ''} [${demandText(demand)}]`);
 
-    const record = (exit, extra = {}) => addHistory({ at: new Date().toISOString(), project, key, label, preset: presetName, est: opts.est != null ? Number(opts.est) : null, minutes: round1((now() - startedAt) / 60000), waited: round1(waited / 60000), exit, ...extra }, cfg.historyMaxKB);
-    const env = { ...process.env, LOADGATE_HELD: id };
-
-    if (opts.until) return runUntil(opts, rest, env, id, label, record, leave, () => untilSaved(remove), pid => { childPid = pid; });
-
-    const child = startCommand({ stdio: 'inherit', env, detached: !WIN });
-    childPid = child.pid;
-    untilSaved(st => { const me = st.entries.find(e => e.id === id); if (me) me.childPid = child.pid; });
-    child.on('error', err => { log(`could not start: ${err.message}`); leave(); process.exit(127); });
-    child.on('exit', (code, sig) => {
-        const exit = code ?? (sig ? 1 : 0);
-        leave(); record(exit);
-        log(`done "${label}" in ${fmtMin(now() - startedAt)}, exit ${exit}`);
-        process.exit(exit);
-    });
+    const record = (exit, extra = {}) => addHistory({ at: new Date().toISOString(), project, key, label, preset: presetName, est: opts.est != null ? Number(opts.est) : null, minutes: round1(clock.elapsed() / 60000), waited: round1(waited / 60000), exit, ...(clock.slept ? { slept: round1(clock.slept / 60000) } : {}), ...extra }, cfg.historyMaxKB);
+    const job = {
+        id, label, clock, env: { ...process.env, LOADGATE_HELD: id }, limit: () => timeout, leave,
+        started(pid) { childPid = pid; untilSaved(st => { const me = st.entries.find(e => e.id === id); if (me) me.childPid = pid; }); },
+        // Called every tick: keeps the entry and the keeper up to date, and says whether the run is past its limit, which `set` may have moved.
+        over() {
+            clock.tick();
+            const st = skipBusy(readState), me = st?.entries.find(e => e.id === id);
+            timeout = me?.timeout ?? timeout;
+            if (me && (me.slept !== clock.slept || (!keeperLives(st) && keepAwakeOn()))) {
+                skipBusy(() => withState(s => { const e = s.entries.find(x => x.id === id); if (e) e.slept = clock.slept; ensureKeeper(s); }));
+            }
+            clock.tick(60000);
+            return clock.elapsed() > timeout * 60000;
+        },
+        finish(exit) {
+            clock.tick();
+            const spoiled = clock.slept > 0 && demand.exclusive;
+            if (spoiled && exit === 0) exit = EXIT_SLEPT;
+            leave(); record(exit);
+            if (clock.slept) log(`the machine slept for ${fmtMin(clock.slept)} during "${label}"${spoiled ? '; its measurements are worthless, run it again' : ', not counted in its time'}`);
+            log(`done "${label}" in ${fmtMin(clock.elapsed())}, exit ${exit}`);
+            return exit;
+        },
+        async release(kind) { await untilSaved(remove); record(0, { until: kind }); },
+        failed(exit, kind) { leave(); record(exit, { until: kind }); },
+    };
+    if (opts.until) return runUntil(opts, rest, job);
+    supervise(startCommand({ stdio: 'inherit', env: job.env, detached: !WIN }), job);
 }
 
 // Windows only: a detached process has no console, so each console program under it would open a window and write there
@@ -558,23 +742,19 @@ function hostParent(words) {
 }
 
 // A host: hold the slot only until it's ready, then leave it running and exit.
-async function runUntil(opts, words, env, id, label, record, leave, release, setPid) {
-    const m = /^(port|url|log):(.+)$/.exec(opts.until);
-    if (!m) { leave(); die('--until takes port:<n>, url:<url> or log:<text>'); }
-    const [, kind, target] = m;
-    const logFile = resolve(opts.log ?? join(DIR, 'hosts', `${id}.log`));
+async function runUntil(opts, words, job) {
+    const [, kind, target] = /^(port|url|log):(.+)$/s.exec(opts.until);
+    const logFile = resolve(opts.log ?? join(DIR, 'hosts', `${job.id}.log`));
     mkdirSync(dirname(logFile), { recursive: true });
     for (const f of readdirSafe(join(DIR, 'hosts'))) { try { if (now() - statSync(f).mtimeMs > 7 * 86400000) rmSync(f); } catch { /* in use */ } }
     const fd = openSync(logFile, 'a');
-    const spawnOpts = { detached: true, stdio: ['ignore', fd, fd], env };
+    const spawnOpts = { detached: true, stdio: ['ignore', fd, fd], env: job.env };
     const child = WIN ? spawn(process.execPath, [fileURLToPath(import.meta.url), '_host', ...words], spawnOpts) : parseCommand(words).start(spawnOpts);
     closeSync(fd);
-    setPid(child.pid);
-    untilSaved(st => { const me = st.entries.find(e => e.id === id); if (me) me.childPid = child.pid; });
+    job.started(child.pid);
     let exited = null;
     child.on('exit', code => { exited = code ?? 1; });
     child.on('error', err => { log(`could not start: ${err.message}`); exited = 127; });
-    const limit = Number(opts['ready-timeout'] ?? 60) * 60000, t0 = now();
     const tail = () => { try { return readFileSync(logFile, 'utf8').split(/\r?\n/).slice(-15).join('\n'); } catch { return ''; } };
     const ready = async () => {
         if (kind === 'log') { try { return readFileSync(logFile, 'utf8').includes(target); } catch { return false; } }
@@ -582,36 +762,37 @@ async function runUntil(opts, words, env, id, label, record, leave, release, set
         try { const res = await fetch(target, { signal: AbortSignal.timeout(3000) }); return res.status < 500; } catch { return false; }
     };
     for (;;) {
-        if (exited != null) { leave(); record(exited, { until: kind }); log(`host exited with ${exited} before it was ready; last lines of ${logFile}:\n${tail()}`); process.exit(exited || 1); }
+        if (exited != null) { job.failed(exited, kind); log(`host exited with ${exited} before it was ready; last lines of ${logFile}:\n${tail()}`); process.exit(exited || 1); }
         if (await ready()) break;
-        if (now() - t0 > limit) { killTree(child.pid); leave(); record(1, { until: kind }); log(`host not ready after ${fmtMin(now() - t0)}; stopped it. Last lines of ${logFile}:\n${tail()}`); process.exit(1); }
+        if (job.over()) { killTree(child.pid); job.failed(1, kind); log(`host not ready after ${fmtMin(job.clock.elapsed())}; stopped it. Last lines of ${logFile}:\n${tail()}`); process.exit(1); }
         await sleep(1000);
     }
     child.unref();
-    await release();   // the host lives on, so its entry would keep the slot
-    record(0, { until: kind });
-    log(`"${label}" is ready after ${fmtMin(now() - t0)}; slot released, host keeps running as pid ${child.pid}, log ${logFile}`);
+    const took = fmtMin(job.clock.elapsed());
+    await job.release(kind);   // the host lives on, so its entry would keep the slot
+    log(`"${job.label}" is ready after ${took}; ${job.nested ? '' : 'slot released, '}host keeps running as pid ${child.pid}, log ${logFile}`);
     process.exit(0);
 }
 
 // ---------- set, status, history, config ----------
-// Re-ranks waiting requests; each rereads its entry on its next tick.
+// Re-ranks waiting requests, or moves the limit of waiting and running ones; each rereads its entry on its next tick.
 function cmdSet(argv) {
     const { opts, pos } = parseArgs(argv, ['any']);
-    const change = queueOptions(opts);
-    if (!pos.length || !Object.keys(change).length) die('usage: set <id>... [--priority <n>] [--pass-overs <n>|null] [--any]');
+    const change = queueOptions(opts), ranks = Object.keys(change).length > 0, timeout = minutesOption(opts, 'timeout');
+    if (timeout != null) change.timeout = timeout;
+    if (!pos.length || !Object.keys(change).length) die('usage: set <id>... [--priority <n>] [--pass-overs <n>|null] [--timeout <min>] [--any]');
     const cfg = loadConfig(), isMine = ownership();
     const out = withState(st => {
         const found = pos.map(id => st.entries.find(e => e.id === id));
         for (const [i, e] of found.entries()) {
             if (!e) return { error: `no request ${pos[i]} in the queue` };
-            if (e.state !== 'waiting') return { error: `"${e.label}" is already running` };
+            if (ranks && e.state !== 'waiting') return { error: `"${e.label}" is already running; only its --timeout can change` };
             if (!opts.any && !isMine(e)) return { error: `"${e.label}" was queued by another session; only with --any, when the user asks for it` };
-            if (queuedByOldVersion(e)) return { error: `"${e.label}" was queued by an older loadgate and can't be changed` };
+            if (queuedByOldVersion(e) || (timeout != null && e.timeout === undefined)) return { error: `"${e.label}" was queued by an older loadgate and can't be changed` };
         }
         for (const e of found) Object.assign(e, change);
         const queue = order(st);
-        return { lines: found.map(e => `${e.id} "${e.label}": #${queue.indexOf(e) + 1} of ${queue.length}, priority ${e.priority}, ${passedText(e, cfg)}`) };
+        return { lines: found.map(e => `${e.id} "${e.label}": ${e.state === 'running' ? `running, stops at ${clock(stopsAt(e))}` : `#${queue.indexOf(e) + 1} of ${queue.length}, priority ${e.priority}, ${passedText(e, cfg)}${timeout != null ? `, stopped ${timeout}m after its start` : ''}`}`) };
     });
     if (out.error) die(`${out.error}; nothing changed`);
     console.log(out.lines.join('\n'));
@@ -634,18 +815,19 @@ async function cmdStatus(argv) {
     const queue = order(st);
     const liveLoad = { ram: live.ramFree, cpuIdle: round1(100 - cpuBusy), readings: rd };
     if (opts.json) {
-        console.log(JSON.stringify({ capacity: cfg.capacity, live, entries: entries.map(e => ({ ...e, mine: isMine(e), position: e.state === 'waiting' ? queue.indexOf(e) + 1 : null, startIn: e.state === 'waiting' ? round1((fc.get(e.id).at - now()) / 60000) : null, endIn: round1((fc.get(e.id).end - now()) / 60000), waitingFor: e.state === 'waiting' ? waitReason(e, st, cfg, liveLoad) : null })) }, null, 2));
+        console.log(JSON.stringify({ capacity: cfg.capacity, live, awake: keeperLives(st) ? st.awake.hold : null, entries: entries.map(e => ({ ...e, mine: isMine(e), position: e.state === 'waiting' ? queue.indexOf(e) + 1 : null, startIn: e.state === 'waiting' ? round1((fc.get(e.id).at - now()) / 60000) : null, endIn: round1((fc.get(e.id).end - now()) / 60000), waitingFor: e.state === 'waiting' ? waitReason(e, st, cfg, liveLoad) : null })) }, null, 2));
         return;
     }
     const used = r => round1(running(st).reduce((s, x) => s + (x.demand[r] ?? 0), 0));
-    const capacityLine = `capacity ${RES.map(r => `${r} ${used(r)}/${cfg.capacity[r]}`).join(', ')} | live cpu ${cpuBusy}% busy, ram ${live.ramFree} GB free${rd ? `, gpu ${rd.gpu}%, disk ${rd.disk ?? '?'}%` : ''}`;
+    const capacityLine = `capacity ${RES.map(r => `${r} ${used(r)}/${cfg.capacity[r]}`).join(', ')} | live cpu ${cpuBusy}% busy, ram ${live.ramFree} GB free${rd ? `, gpu ${rd.gpu}%, disk ${rd.disk ?? '?'}%` : ''} | ${awakeText(st, cfg)}`;
     const where = e => basename(e.cwd);
     const mark = e => isMine(e) ? '> ' : '  ';
     const startText = e => { const f = fc.get(e.id); return `start ~${clock(f.at)}${f.unknown ? '+' : ''} (in ${fmtMin(f.at - now())})`; };
     const endText = e => {
-        if (e.state === 'running' && e.est == null) return 'end unknown';
-        const f = fc.get(e.id), over = e.state === 'running' ? now() - e.startedAt - e.est * 60000 : 0;
-        return over > 0 ? `${fmtMin(over)} over its estimate` : `done ~${clock(f.end)}${f.endUnknown ? '+' : ''}`;
+        const stop = e.state === 'running' && e.timeout ? `, stops at ${clock(stopsAt(e))}` : '';
+        if (e.state === 'running' && e.est == null) return `end unknown${stop}`;
+        const f = fc.get(e.id), over = e.state === 'running' ? elapsed(e) - e.est * 60000 : 0;
+        return (over > 0 ? `${fmtMin(over)} over its estimate` : `done ~${clock(f.end)}${f.endUnknown ? '+' : ''}`) + stop;
     };
     const whose = SESSION ? 'this session' : 'this folder';
     const own = [...running(st), ...queue].filter(isMine);
@@ -654,8 +836,8 @@ async function cmdStatus(argv) {
         const esc = t => String(t).replace(/[\\|<>*_`\[\]~#&]/g, '\\$&');
         const row = (e, cells) => `| ${cells.map(c => isMine(e) && c ? `**${esc(c)}**` : esc(c)).join(' | ')} |`;
         const rows = [...running(st), ...queue].filter(e => entries.includes(e)).map(e => e.state === 'running'
-            ? row(e, ['\u25b6', e.label, e.preset, `${fmtMin(now() - e.startedAt)} of ~${e.est ?? '?'}m`, 'running', endText(e).replace(/^done /, ''), where(e), ''])
-            : row(e, [queue.indexOf(e) + 1, e.label, typeText(e), fmtMin(now() - e.enqueuedAt), startText(e).slice(6), endText(e).replace(/^done /, ''), where(e), waitReason(e, st, cfg, liveLoad) ?? '']));
+            ? row(e, ['\u25b6', e.label, e.preset, `${fmtMin(elapsed(e))} of ~${e.est ?? '?'}m`, 'running', endText(e).replace(/^done /, ''), where(e), ''])
+            : row(e, [queue.indexOf(e) + 1, e.label, typeText(e), fmtMin(elapsed(e)), startText(e).slice(6), endText(e).replace(/^done /, ''), where(e), waitReason(e, st, cfg, liveLoad) ?? '']));
         const file = resolve(opts.md);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, [
@@ -672,12 +854,11 @@ async function cmdStatus(argv) {
     }
     console.log(capacityLine);
     for (const e of entries.filter(x => x.state === 'running')) {
-        const el = now() - e.startedAt;
-        console.log(`${mark(e)}running  ${e.id} "${e.label}" [${e.preset}] ${fmtMin(el)} of ~${e.est ?? '?'}m (${e.estSource}), ${endText(e)} in ${where(e)}`);
+        console.log(`${mark(e)}running  ${e.id} "${e.label}" [${e.preset}] ${fmtMin(elapsed(e))} of ~${e.est ?? '?'}m (${e.estSource}), ${endText(e)} in ${where(e)}`);
     }
     for (const e of queue.filter(x => entries.includes(x))) {
         const why = waitReason(e, st, cfg, liveLoad);
-        console.log(`${mark(e)}waiting  ${e.id} #${queue.indexOf(e) + 1} "${e.label}" [${typeText(e)}] waited ${fmtMin(now() - e.enqueuedAt)}, ${startText(e)}, ${endText(e)}, ${passedText(e, cfg)}${why ? `; ${why}` : ''} in ${where(e)}`);
+        console.log(`${mark(e)}waiting  ${e.id} #${queue.indexOf(e) + 1} "${e.label}" [${typeText(e)}] waited ${fmtMin(elapsed(e))}, ${startText(e)}, ${endText(e)}, ${passedText(e, cfg)}${why ? `; ${why}` : ''} in ${where(e)}`);
     }
     if (!entries.length) { console.log(opts.mine ? `nothing gated from ${whose}` : 'nothing gated is running or waiting'); return; }
     console.log(`from ${whose}${own.length ? ' (marked >)' : ''}: ${own.map(ownText).join('; ') || 'nothing'}`);
@@ -692,7 +873,7 @@ function cmdHistory(argv) {
     if (text) rows = rows.filter(h => `${h.label} ${h.key}`.toLowerCase().includes(text));
     rows = rows.slice(-limit);
     if (!rows.length) { console.log('no matching runs'); return; }
-    for (const h of rows) console.log(`${h.at.slice(0, 16).replace('T', ' ')} "${h.label}" [${h.preset}] ${h.minutes}m (est ${h.est ?? '-'}m), waited ${h.waited}m, exit ${h.exit}${h.until ? `, until ${h.until}` : ''}`);
+    for (const h of rows) console.log(`${h.at.slice(0, 16).replace('T', ' ')} "${h.label}" [${h.preset}] ${h.minutes}m (est ${h.est ?? '-'}m), waited ${h.waited}m, exit ${h.exit}${h.exit === EXIT_STOPPED ? ' (stopped)' : ''}${h.slept ? `, slept ${h.slept}m` : ''}${h.until ? `, until ${h.until}` : ''}`);
 }
 
 function cmdConfig(argv) {
@@ -709,7 +890,7 @@ function cmdConfig(argv) {
     }
     if (opts.set.length) writeJson(CONFIG, cfg);
     console.log(CONFIG);
-    console.log(JSON.stringify({ capacity: cfg.capacity, passOvers: cfg.passOvers, settleSeconds: cfg.settleSeconds, historyMaxKB: cfg.historyMaxKB, presets: cfg.presets, detected: cfg.detected }, null, 2));
+    console.log(JSON.stringify({ capacity: cfg.capacity, passOvers: cfg.passOvers, settleSeconds: cfg.settleSeconds, stopAfter: cfg.stopAfter, keepAwake: cfg.keepAwake, historyMaxKB: cfg.historyMaxKB, presets: cfg.presets, detected: cfg.detected }, null, 2));
 }
 
 // ---------- main ----------
@@ -721,6 +902,7 @@ try {
     else if (cmd === 'history') cmdHistory(args);
     else if (cmd === 'config') cmdConfig(args);
     else if (cmd === '_sample') await sampler();
+    else if (cmd === '_awake') await keeper();
     else if (cmd === '_host') hostParent(args);
     else die('usage: loadgate.mjs run|set|status|history|config (see the header of this file)');
 } catch (e) { die(e instanceof Busy ? e.message : e.stack ?? String(e), 1); }

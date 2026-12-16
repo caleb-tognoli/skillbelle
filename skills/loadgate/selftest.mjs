@@ -1,10 +1,11 @@
 // Self-test for loadgate.mjs: how the queue survives a state file that other programs hold, damage or leave behind,
-// and who goes first (priorities, pass-over limits, `set`).
-//   node <loadgate skill folder>/selftest.mjs [<other loadgate.mjs to test>]
-// Uses its own temporary SKILLBELLE_HOME, so the real queue isn't touched. Takes about two minutes; exit code 0 when all pass.
+// who goes first (priorities, pass-over limits, `set`), runs inside gated runs, the stop limit, and machine sleep.
+//   node <loadgate skill folder>/selftest.mjs [<other loadgate.mjs to test> [<text in the names of the tests to run>]]
+// Uses its own temporary SKILLBELLE_HOME, so the real queue isn't touched. Takes about five minutes; exit code 0 when all pass.
 // The tests that hold a file open need Windows, where an open file blocks its replacement; elsewhere they're skipped.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, connect } from 'node:net';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir, platform } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,17 +18,45 @@ const until = async (what, fn, ms = 20000) => {
 };
 const check = (ok, what) => { if (!ok) throw new Error(what); };
 
+const WIN = platform() === 'win32';
+const listens = port => new Promise(r => { const s = connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); r(true); }); s.once('error', () => r(false)); });
+const freePort = () => new Promise(r => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
+const lives = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+// Freezes a process for `ms`: to it, and to its clock, that looks like the machine sleeping.
+async function freeze(pid, ms) {
+    if (!WIN) { process.kill(pid, 'SIGSTOP'); await sleep(ms); process.kill(pid, 'SIGCONT'); return; }
+    const ps = `Add-Type -Namespace T -Name P -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);'; $h=(Get-Process -Id ${pid}).Handle; [void][T.P]::NtSuspendProcess($h); Start-Sleep -Milliseconds ${ms}; [void][T.P]::NtResumeProcess($h)`;
+    await new Promise(r => spawn('powershell.exe', ['-NoProfile', '-Command', ps], { stdio: 'ignore', windowsHide: true }).on('exit', r));
+}
+
 // A scratch machine: its own queue, with no settle time.
 function machine() {
     const home = mkdtempSync(join(tmpdir(), 'loadgate-test-')), dir = join(home, 'loadgate');
     mkdirSync(dir);
-    writeFileSync(join(dir, 'config.json'), JSON.stringify({ settleSeconds: 0 }));
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ settleSeconds: 0, keepAwake: false }));
     const state = join(dir, 'state.json'), env = { ...process.env, SKILLBELLE_HOME: home };
     delete env.LOADGATE_HELD;
     const started = [];
     const entries = () => JSON.parse(readFileSync(state, 'utf8')).entries;
     return {
-        dir, state, entries,
+        dir, state, entries, env,
+        // Runs `label`, which starts a host inside it with a nested `--until`, then goes on for `ms`. The host is ready after
+        // a second, or never, or exits with 3 ("ready", "never", "exits").
+        async nest(label, host, ms = 0, opts = []) {
+            const port = await freePort(), file = name => join(home, `${label}.${name}`);
+            writeFileSync(file('host.cjs'), `require('fs').writeFileSync(${JSON.stringify(file('pid'))}, String(process.pid)); console.log('host up');
+                ${host === 'exits' ? 'setTimeout(() => process.exit(3), 500);' : `setTimeout(() => ${host === 'ready' ? `require('net').createServer().listen(${port}, '127.0.0.1')` : '0'}, 1000); setTimeout(() => {}, 120000);`}`);
+            writeFileSync(file('job.cjs'), `const t0 = Date.now(), r = require('child_process').spawnSync(process.execPath, ${JSON.stringify([GATE, 'run', '--as', 'host', '--est', '1', '--until', `port:${port}`, '--log', file('log'), ...opts, '--'])}.concat(process.execPath, ${JSON.stringify(file('host.cjs'))}), { stdio: 'inherit' });
+                require('fs').writeFileSync(${JSON.stringify(file('done'))}, JSON.stringify({ code: r.status, ms: Date.now() - t0 })); setTimeout(() => process.exit(0), ${ms});`);
+            const child = spawn(process.execPath, [GATE, 'run', '--cpu', '90', '--ram', '0.1', '--est', '1', '--label', label, '--', process.execPath, file('job.cjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+            const r = { err: '', port, log: file('log'), pid: () => Number(readFileSync(file('pid'), 'utf8')), done: () => JSON.parse(readFileSync(file('done'), 'utf8')) };
+            child.stderr.on('data', d => { r.err += d; });
+            child.stdout.resume();
+            // "close" comes once nothing holds the output any more, so an inherited handle in the host would delay it.
+            r.closed = new Promise(done => child.on('close', done));
+            started.push(child, { kill() { try { process.kill(r.pid()); } catch { /* ended */ } } });
+            return r;
+        },
         id: label => entries().find(e => e.label === label).id,
         // Runs another loadgate command to its end, as session `session` when given.
         gate(args, session) {
@@ -42,13 +71,15 @@ function machine() {
         },
         // The labels in the order they started, from the history of finished runs.
         order: () => readFileSync(join(dir, 'history.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l)).map(h => [h.label, Date.parse(h.at)]).sort((a, b) => a[1] - b[1]).map(x => x[0]).join(' '),
+        history: () => readFileSync(join(dir, 'history.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l)),
         path: name => join(home, name),
         labels: () => JSON.parse(readFileSync(state, 'utf8')).entries.map(e => `${e.label} ${e.state}`).sort().join(', '),
-        // Gated command that writes `<label>.started`, prints "up" after 5 s, runs for `ms` and exits with `code`. Takes most of the CPU, so two never overlap.
-        run(label, ms, code = 0, opts = []) {
-            const js = `require('fs').writeFileSync(${JSON.stringify(join(home, `${label}.started`))}, ''); setTimeout(() => console.log('up'), 5000); setTimeout(() => process.exit(${code}), ${ms})`;
-            const child = spawn(process.execPath, [GATE, 'run', '--cpu', '90', '--ram', '0.1', '--est', '1', '--label', label, ...opts, '--', process.execPath, '-e', js], { env, stdio: ['ignore', 'ignore', 'pipe'] });
-            const r = { err: '', started: () => existsSync(join(home, `${label}.started`)) };
+        end: label => writeFileSync(join(home, `${label}.end`), ''),
+        // Gated command that writes `<label>.started`, prints "up" after 5 s, runs for `ms` (null: until `end`) and exits with `code`. Takes most of the CPU, so two never overlap.
+        run(label, ms, code = 0, opts = [], noEst = false) {
+            const js = `require('fs').writeFileSync(${JSON.stringify(join(home, `${label}.started`))}, ''); setTimeout(() => console.log('up'), 5000); ${ms === null ? `setInterval(() => { if (require('fs').existsSync(${JSON.stringify(join(home, `${label}.end`))})) process.exit(${code}); }, 100)` : `setTimeout(() => process.exit(${code}), ${ms})`}`;
+            const child = spawn(process.execPath, [GATE, 'run', '--cpu', '90', '--ram', '0.1', ...(noEst ? [] : ['--est', '1']), '--label', label, ...opts, '--', process.execPath, '-e', js], { env, stdio: ['ignore', 'ignore', 'pipe'] });
+            const r = { err: '', pid: child.pid, started: () => existsSync(join(home, `${label}.started`)) };
             child.stderr.on('data', d => { r.err += d; });
             r.exit = new Promise(done => child.on('exit', done));
             started.push(child);
@@ -125,12 +156,13 @@ const tests = {
         check(existsSync(live), 'the live one was removed');
     },
     async 'priority: highest first, then by arrival, negatives last'(m) {
-        const runs = [await m.queue('a', 5000), await m.queue('low', 0, ['--priority', '-5']), await m.queue('b', 0), await m.queue('c', 0), await m.queue('high', 0, ['--priority', '7'])];
+        const runs = [await m.queue('a', null), await m.queue('low', 0, ['--priority', '-5']), await m.queue('b', 0), await m.queue('c', 0), await m.queue('high', 0, ['--priority', '7'])];
+        m.end('a');
         for (const r of runs) check(await r.exit === 0, `died: ${r.err}`);
         check(m.order() === 'a high b c low', `ran as: ${m.order()}`);
     },
     async 'pass-overs: a used-up limit holds back those behind, not higher priority; null never does'(m) {
-        const a = await m.queue('a', 35000, [], 50);
+        const a = await m.queue('a', null, [], 50);
         await until('a started', a.started);
         const big = await m.queue('big', 0, ['--pass-overs', '1'], 90);
         const s1 = await m.queue('s1', 0, [], 10);
@@ -144,15 +176,17 @@ const tests = {
         const set = m.gate(['set', m.id('big'), '--pass-overs', 'null']);
         check(set.code === 0 && set.out.includes('1/unlimited'), set.out);
         check(await s2.exit === 0 && !big.started(), 's2 did not pass after null');
+        m.end('a');
         check(await big.exit === 0 && await a.exit === 0, 'a or big died');
     },
     async 'set: re-ranks own waiting requests only'(m) {
-        const a = await m.queue('a', 12000), b = await m.queue('b', 0), c = await m.queue('c', 0);
+        const a = await m.queue('a', null), b = await m.queue('b', 0), c = await m.queue('c', 0);
         await until('a started', a.started);
         const other = m.gate(['set', m.id('c'), '--priority', '3'], 'someone-else');
         check(other.code === 2 && /another session/.test(other.out), other.out);
         check(/already running/.test(m.gate(['set', m.id('a'), '--priority', '3']).out), 'a running request was changed');
         check(m.gate(['set', m.id('c'), '--priority', '3', '--any'], 'someone-else').code === 0, '--any was refused');
+        m.end('a');
         for (const r of [a, b, c]) check(await r.exit === 0, `died: ${r.err}`);
         check(m.order() === 'a c b', `ran as: ${m.order()}`);
     },
@@ -167,6 +201,97 @@ const tests = {
         check(await low.exit === 0, `low died: ${low.err}`);
         check(m.entries().some(e => e.label === 'old'), 'the old request was lost; run again');
     },
+    async 'nested --until: returns once the host is ready, and leaves it and the outer slot alone'(m) {
+        const a = await m.nest('a', 'ready', 4000);
+        await until('the nested run returned', () => a.done(), 15000);
+        check(a.done().code === 0, `it returned ${a.done().code}: ${a.err}`);
+        check(await listens(a.port), 'the host is gone');
+        check(m.labels() === 'a running', `the outer entry changed: ${m.labels()}`);
+        check(readFileSync(a.log, 'utf8').includes('host up'), 'the host does not log to --log');
+        check(/ignored there: --as/.test(a.err), `nothing said about --as: ${a.err}`);
+        check(await a.closed === 0, `a died: ${a.err}`);
+    },
+    async 'nested --until: the outer run ends while the host lives, and the host has no slot to pass on'(m) {
+        const a = await m.nest('a', 'ready');
+        await until('a running', () => m.labels() === 'a running');
+        const id = m.id('a'), t0 = Date.now();
+        check(await Promise.race([a.closed, sleep(20000)]) === 0, `a did not end: ${a.err}`);
+        check(Date.now() - t0 < 20000 && await listens(a.port) && lives(a.pid()), 'the host is gone');
+        check(m.labels() === '', `the slot is still held: ${m.labels()}`);
+        const b = m.run('b', 8000);
+        await until('b started', b.started);
+        const late = spawnSync(process.execPath, [GATE, 'run', '--cpu', '90', '--max-wait', '0.05', '--', process.execPath, '-e', '0'], { env: { ...m.env, LOADGATE_HELD: id }, encoding: 'utf8' });
+        check(late.status === 75, `work started by the host skipped the queue: ${late.status} ${late.stderr}`);
+        check(await b.exit === 0, `b died: ${b.err}`);
+    },
+    async 'nested --until: a host that is never ready is stopped'(m) {
+        const a = await m.nest('a', 'never', 0, ['--ready-timeout', '0.1']);
+        check(await a.closed === 0, `a died: ${a.err}`);
+        check(a.done().code === 1 && a.done().ms < 20000 && /not ready/.test(a.err), `returned ${a.done().code} after ${a.done().ms} ms: ${a.err}`);
+        check(!lives(a.pid()), 'the host still runs');
+    },
+    async 'nested --until: a host that exits early fails the run with its code'(m) {
+        const a = await m.nest('a', 'exits');
+        check(await a.closed === 0, `a died: ${a.err}`);
+        check(a.done().code === 3 && /before it was ready/.test(a.err), `returned ${a.done().code}: ${a.err}`);
+    },
+    async 'stop limit: a run past it is stopped with its tree and the queue goes on; set moves it'(m) {
+        const a = m.run('a', 50000, 0, ['--timeout', '0.1']);
+        await until('a started', a.started);
+        const b = await m.queue('b', 9000, ['--timeout', '0.1']);
+        check(m.gate(['set', m.id('b'), '--timeout', '5']).code === 0, 'set --timeout was refused for a waiting run');
+        check(await a.exit === 124 && /stopping "a"/.test(a.err), `a: ${a.err}`);
+        await until('b started', b.started);
+        check(m.entries().find(e => e.label === 'b').timeout === 5, 'the new limit was lost');
+        const set = m.gate(['set', m.id('b'), '--timeout', '6']);
+        check(set.code === 0 && /stops at/.test(set.out), set.out);
+        check(await b.exit === 0, `b died: ${b.err}`);
+        check(m.history().find(h => h.label === 'a').exit === 124, 'the stop was not recorded');
+    },
+    async 'stop limit: defaults from the estimate'(m) {
+        const limits = [['3', 33], ['15', 60], [null, 240]];
+        for (const [i, [est, want]] of limits.entries()) {
+            const r = m.run(`e${i}`, 3000, 0, est ? ['--est', est] : [], !est);
+            await until(`e${i} running`, () => m.entries().some(e => e.label === `e${i}`));
+            const got = m.entries().find(e => e.label === `e${i}`).timeout;
+            check(got === want, `est ${est}: ${got}`);
+            await r.exit;
+        }
+    },
+    async 'sleep: not counted for waits and runs, and a timed run fails with 76'(m) {
+        const a = m.run('a', 22000, 0, ['--exclusive', '--timeout', '0.5']);
+        await until('a started', a.started);
+        const b = await m.queue('b', 0, ['--max-wait', '0.4']);
+        await Promise.all([freeze(a.pid, 14000), freeze(b.pid, 14000)]);
+        check(await a.exit === 76 && /measurements are worthless/.test(a.err), `a: ${a.err}`);
+        check(await b.exit === 0, `b counted the sleep: ${b.err}`);
+        const h = m.history().find(x => x.label === 'a');
+        check(h.slept >= 0.2 && h.minutes < 0.25, `recorded: ${JSON.stringify(h)}`);
+    },
+    async 'a lock left behind is removed after a while, not at first sight'(m) {
+        mkdirSync(join(m.dir, 'state.lock'));
+        utimesSync(join(m.dir, 'state.lock'), 1, 1);
+        const a = m.run('a', 0);
+        await sleep(4000);
+        check(!a.started(), 'an old-looking lock was removed at once');
+        check(await a.exit === 0, `a died: ${a.err}`);
+    },
+    async 'keep awake: one keeper while work runs, again after it dies, none when switched off'(m) {
+        writeFileSync(join(m.dir, 'config.json'), JSON.stringify({ settleSeconds: 0 }));
+        const awake = () => JSON.parse(readFileSync(m.state, 'utf8')).awake, settled = () => /^(held|battery|unavailable)$/.test(awake().hold);
+        const a = m.run('a', 35000), b = m.run('b', 0);
+        await until('a hold', settled);
+        console.log(`      (here: ${awake().hold})`);
+        check(/kept awake/.test(m.gate(['status']).out), 'status does not say it');
+        const { pid } = awake();
+        process.kill(pid);
+        await until('a new keeper', () => awake().pid !== pid && settled());
+        const second = awake().pid;
+        writeFileSync(join(m.dir, 'config.json'), JSON.stringify({ settleSeconds: 0, keepAwake: false }));
+        await until('the keeper gone', () => !awake() && !lives(second));
+        check(await a.exit === 0 && await b.exit === 0, `died: ${a.err} ${b.err}`);
+        check(!awake(), 'a keeper was started although it is off');
+    },
     async 'bad queue options are refused'(m) {
         for (const [args, text] of [[['--urgent'], '--priority <n>'], [['--priority', '1.5'], 'whole number'], [['--pass-overs', '-1'], 'or null'], [['--priority'], 'whole number']]) {
             const r = m.gate(['run', ...args, '--', process.execPath, '-e', '0']);
@@ -177,9 +302,10 @@ const tests = {
 
 let failed = 0;
 for (const [name, test] of Object.entries(tests)) {
-    if (platform() !== 'win32' && name.startsWith('state held')) { console.log(`skip  ${name}`); continue; }
+    if (process.argv[3] && !name.includes(process.argv[3])) continue;
+    if (!WIN && name.startsWith('state held')) { console.log(`skip  ${name}`); continue; }
     const m = machine();
-    try { await Promise.race([test(m), sleep(60000).then(() => { throw new Error('not done after 60 s'); })]); console.log(`ok    ${name}`); }
+    try { await Promise.race([test(m), sleep(120000).then(() => { throw new Error('not done after 120 s'); })]); console.log(`ok    ${name}`); }
     catch (e) { failed++; console.log(`FAIL  ${name}\n      ${e.message.trim().replace(/\n/g, '\n      ')}`); }
     finally { try { m.clean(); } catch { /* a failed test's command still runs there */ } }
 }

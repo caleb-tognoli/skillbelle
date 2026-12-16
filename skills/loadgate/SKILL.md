@@ -1,7 +1,7 @@
 ---
 name: loadgate
 description: Machine-wide queue for resource-heavy work.
-compatibility: Node.js 18+. Live CPU and RAM readings on any OS; live GPU and disk readings on Windows only (elsewhere those count declared demand only).
+compatibility: Node.js 18+. Live CPU and RAM readings on any OS; live GPU and disk readings on Windows only (elsewhere those count declared demand only). Keeping the machine awake needs PowerShell on Windows, caffeinate on macOS, systemd-inhibit on Linux; without it, everything else still works.
 ---
 
 # loadgate: one queue for the machine's heavy work
@@ -19,6 +19,7 @@ node "<skill>/loadgate.mjs" run --as <preset> --est <minutes> --label "<what it 
 - Arguments after `--` are passed on exactly; quote them for your own shell as usual. For shell syntax (`&&`, pipes, redirects), pass the whole line as **one** quoted argument (cmd on Windows, sh elsewhere); for PowerShell, `-- pwsh -NoProfile -Command "…"`.
 - Output and exit code pass through; the gate's own lines start with `loadgate:` on stderr.
 - **Run it in the background whenever it may wait**, and don't poll: you're woken when it finishes. `--max-wait <min>` gives up with exit code 75.
+- **A run far past its estimate is stopped** with everything it started, exit code 124: after 4 times `--est` but at least 30 minutes more, or after 4 hours without an estimate. Pass `--timeout <min>` when a healthy run may take longer.
 - `--as` (default `build`), overridden with `--cpu <%> --ram <GB> --gpu <%> --disk <%>` or `--exclusive`:
 
   | preset | CPU % | RAM GB | GPU % | disk % | for |
@@ -35,14 +36,20 @@ node "<skill>/loadgate.mjs" run --as <preset> --est <minutes> --label "<what it 
 - `--label`: what others see in the queue (`B3 full tests`).
 - `--priority <n>`: any whole number, default 0; higher goes first. Above 0 only for work other sessions are blocked on (`10`) or when the user says so; below 0 for work that can wait.
 - `--pass-overs <n>|null`: how many requests behind this one in the queue may start before it while it doesn't fit (default 3). `0` lets none through, `null` any number: pass it for batches that can wait as long as needed. Higher-priority requests never count.
-- `--until port:<n>|url:<url>|log:<text>`: for a long-running host. The gate holds the slot only while it starts, then returns and leaves it running, printing its pid. Its output goes to `--log <file>` (your scratch directory); `--ready-timeout <min>` defaults to 60. Start it in the background, and stop its whole process tree yourself when you're done.
+- `--until port:<n>|url:<url>|log:<text>`: for a long-running host. The gate holds the slot only while it starts, then returns and leaves it running, printing its pid. Its output goes to `--log <file>` (your scratch directory); `--ready-timeout <min>` defaults to the stop limit above. Start it in the background, and stop its whole process tree yourself when you're done.
+
+- **Inside a gated run**, a second `run` starts at once in the outer run's slot. `--until`, `--ready-timeout`, `--log` and `--timeout` work as usual; the options for demand and queueing are ignored, and it says so. A host started there outlives the outer run.
+
+## Sleep
+
+While anything gated runs or waits, and for a minute after, loadgate keeps a machine on mains power from going to sleep by itself; the screen may still turn off. `status` says whether it does. It doesn't on battery, or with `config --set keepAwake=false`, and a lid or power button set to sleep still sleeps the machine. Time asleep counts towards no limit or estimate. An exclusive or `timed` run that the machine slept through exits with 76: its measurements are worthless, so run it again.
 
 ## The queue
 
 When the user invokes this skill without arguments or asks about the queue, run `status --md <scratch directory>/loadgate-status.md` (the system temp directory if you have none) and reply with a link to the file and the printed summary; don't retype the table. Otherwise run `status --mine` only before you report a wait, not in a loop. `>` marks this session's requests; `+` after a time means it may be later.
 
-`set <id>... --priority <n> --pass-overs <n>|null` re-ranks this session's waiting requests (ids are in `status`). Add `--any` for another session's only when the user asks.
+`set <id>... --priority <n> --pass-overs <n>|null` re-ranks this session's waiting requests (ids are in `status`); `--timeout <min>` moves the stop limit, also of a running one. Add `--any` for another session's only when the user asks.
 
 ## Machine config
 
-The first request on a machine writes `loadgate/config.json` in the skillbelle folder (`$SKILLBELLE_HOME`, else `~/skillbelle/`) and prints its path: tell the user once. `config` shows it, `config --set <key>=<value>` changes it (`capacity.ram=12`, `presets.build.ram=3`), `config --reset` detects again. Leave the rest of that folder to the script.
+The first request on a machine writes `loadgate/config.json` in the skillbelle folder (`$SKILLBELLE_HOME`, else `~/skillbelle/`) and prints its path: tell the user once. `config` shows it, `config --set <key>=<value>` changes it (`capacity.ram=12`, `presets.build.ram=3`, `stopAfter.timesEstimate=6`), `config --reset` detects again. Leave the rest of that folder to the script.
