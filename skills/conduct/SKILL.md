@@ -63,16 +63,16 @@ On `[READY vN]`:
 1. The handover is complete, for this sha.
 2. Read `git diff <integration>...<branch>`: scope creep, debug leftovers, secrets.
 3. Don't re-run the worker's tests unless something's off; review whether they cover the criteria and assert the right things.
-4. Visual: check its shots against each criterion, then use its environment the way a user would and push on the edges.
+4. Visual: check its shots against each criterion. If they leave something open, start the app yourself from the handover, use it the way a user would, push on the edges, then stop it.
 5. Problems go back as `[ISSUES rN]`: repro, expected and actual, logs, shot. Missing or stale shots count.
 
 ## User review
 
-Leave the worker's environment running and post a summary:
+Post a summary:
 - the batch and its linked session, branch, sha and `diff --stat`
 - what you checked, and the test results
 - the screenshots folder and the 3–5 to look at first (or "tests only" and the tests)
-- the environment's URL and how to log in
+- how to run it: start command and folder, port, login, test data
 - anything accepted as-is or settled along the way
 
 Ask in plain text whether to merge (a blocking question would hold up other batches), then hand back. Forward comments given here as `[ISSUES rN]` marked `(from user)`; on the next `[READY]`, verify and post a fresh summary. The OK covers that sha only: new commits need a new one, except a sync without conflicts.

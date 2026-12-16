@@ -32,7 +32,7 @@ Run the **`grilling` skill** on your batch: behaviour, UX, data model, interface
 - the approach in order, with reasons for non-obvious choices
 - DB changes: migration, existing data, rollback
 - the test plan (automated, and by hand), the verification mode and why
-- the test handover: how it runs, URL, test data or accounts
+- the test handover: start command, port, login, test data
 - risks, open questions, and the user's decisions, one line each
 
 Tell the user it's sent, then stop.
@@ -43,19 +43,19 @@ Tell the user it's sent, then stop.
 
 1. Implement the plan, with at least one commit per step, and the tests you promised.
 2. Sync as in **Start**, and test.
-3. If the batch needs an environment, start it in the background on your ports and DB, seeded for the checks. Record its processes. Keep test-only config uncommitted, and put test credentials in the project's seed or example-config files, not in chat. It stays up until `[CLEANUP]`.
+3. If the batch needs an environment, set it up on your ports and DB, seeded for the checks, so that one command starts it again. Record its processes. Keep test-only config uncommitted, and put test credentials in the project's seed or example-config files, not in chat.
 4. For a visual batch, take the screenshots on this exact sha.
 5. Send `[READY vN]`:
    - branch and sha
    - test results for it: command, counts, failures in full. The conductor doesn't re-run them.
    - the screenshots folder with each criterion mapped to its shots, or "tests only: no screenshots" and the tests
-   - the environment: URL, how to log in, test data
+   - how to run it: start command and the folder to run it in, port, how to log in, test data. Never a live URL: your hosts are stopped.
    - what to check per criterion, and known limitations
 
 ## After `[READY]`
 
 - **`[ISSUES rN]`, and the user's comments given here**: reproduce, fix, add a test where it makes sense, commit, re-test, re-shoot fixed visual items. Send `[READY vN+1]` with a line per item (`rN.1: fixed in <sha>: …`). If it isn't a bug, say why and leave it. Ask the user only for product decisions or to push back on a comment, one at a time, recommendation first.
-- **`[SYNC]`**: run `gitsync` (`<integration> --local`), keeping the intent of both batches; restart the environment; send `[SYNCED]` with the sha and the sync report.
+- **`[SYNC]`**: run `gitsync` (`<integration> --local`), keeping the intent of both batches; re-test; send `[SYNCED]` with the sha, the sync report and anything that changed in how to run it.
 - **`[CLEANUP]`**: run the `cleanup` skill as the message says. The integration branch is your base (`--base <integration>`).
 
 ## Conduct your batch

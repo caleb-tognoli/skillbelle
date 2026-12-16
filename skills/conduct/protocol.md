@@ -23,6 +23,8 @@ Comments and issues are numbered `rN.1`, `rN.2`, …; ones the user gives in a w
 
 Both sides run all heavy work (builds, test suites, hosts, screenshot runs) through the **`loadgate` skill**, labelled with the batch (`B3: full tests`, `conductor: …`). The conductor's post-merge checks are `--priority 10`.
 
+**Hosts live for one run**: whoever starts a host (app, server, container, emulator) stops it when the run that needed it ends, also after `[READY]`. Stop it without deleting its data.
+
 ## Verification mode
 
 Every plan declares one:
