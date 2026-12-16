@@ -1,5 +1,5 @@
 // Self-test for loadgate.mjs: how the queue survives a state file that other programs hold, damage or leave behind,
-// who goes first (priorities, pass-over limits, `set`), runs inside gated runs, the stop limit, and machine sleep.
+// who goes first (priorities, pass-over limits, `set`), presets, estimates from history, runs inside gated runs, the stop limit, and machine sleep.
 //   node <loadgate skill folder>/selftest.mjs [<other loadgate.mjs to test> [<text in the names of the tests to run>]]
 // Uses its own temporary SKILLBELLE_HOME, so the real queue isn't touched. Takes about five minutes; exit code 0 when all pass.
 // The tests that hold a file open need Windows, where an open file blocks its replacement; elsewhere they're skipped.
@@ -46,7 +46,7 @@ function machine() {
             const port = await freePort(), file = name => join(home, `${label}.${name}`);
             writeFileSync(file('host.cjs'), `require('fs').writeFileSync(${JSON.stringify(file('pid'))}, String(process.pid)); console.log('host up');
                 ${host === 'exits' ? 'setTimeout(() => process.exit(3), 500);' : `setTimeout(() => ${host === 'ready' ? `require('net').createServer().listen(${port}, '127.0.0.1')` : '0'}, 1000); setTimeout(() => {}, 120000);`}`);
-            writeFileSync(file('job.cjs'), `const t0 = Date.now(), r = require('child_process').spawnSync(process.execPath, ${JSON.stringify([GATE, 'run', '--as', 'host', '--est', '1', '--until', `port:${port}`, '--log', file('log'), ...opts, '--'])}.concat(process.execPath, ${JSON.stringify(file('host.cjs'))}), { stdio: 'inherit' });
+            writeFileSync(file('job.cjs'), `const t0 = Date.now(), r = require('child_process').spawnSync(process.execPath, ${JSON.stringify([GATE, 'run', '--as', 'low', '--est', '1', '--until', `port:${port}`, '--log', file('log'), ...opts, '--'])}.concat(process.execPath, ${JSON.stringify(file('host.cjs'))}), { stdio: 'inherit' });
                 require('fs').writeFileSync(${JSON.stringify(file('done'))}, JSON.stringify({ code: r.status, ms: Date.now() - t0 })); setTimeout(() => process.exit(0), ${ms});`);
             const child = spawn(process.execPath, [GATE, 'run', '--cpu', '90', '--ram', '0.1', '--est', '1', '--label', label, '--', process.execPath, file('job.cjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
             const r = { err: '', port, log: file('log'), pid: () => Number(readFileSync(file('pid'), 'utf8')), done: () => JSON.parse(readFileSync(file('done'), 'utf8')) };
@@ -59,8 +59,8 @@ function machine() {
         },
         id: label => entries().find(e => e.label === label).id,
         // Runs another loadgate command to its end, as session `session` when given.
-        gate(args, session) {
-            const r = spawnSync(process.execPath, [GATE, ...args], { env: session ? { ...env, LOADGATE_SESSION: session } : env, encoding: 'utf8' });
+        gate(args, session, cwd) {
+            const r = spawnSync(process.execPath, [GATE, ...args], { cwd, env: session ? { ...env, LOADGATE_SESSION: session } : env, encoding: 'utf8' });
             return { code: r.status, out: r.stdout + r.stderr };
         },
         // Queues `label` and waits until it is in the state, so the order of arrival is certain.
@@ -291,6 +291,33 @@ const tests = {
         await until('the keeper gone', () => !awake() && !lives(second));
         check(await a.exit === 0 && await b.exit === 0, `died: ${a.err} ${b.err}`);
         check(!awake(), 'a keeper was started although it is off');
+    },
+    async 'presets: mid by default, old names still work, unchanged old ones leave the config'(m) {
+        const old = { cpu: 50, ram: 2, gpu: 0, disk: 30 };
+        writeFileSync(join(m.dir, 'config.json'), JSON.stringify({ settleSeconds: 0, keepAwake: false, capacity: { ram: 64 }, presets: { build: old, test: { ...old, cpu: 33 } } }));
+        const js = `const e = JSON.parse(require('fs').readFileSync(${JSON.stringify(m.state)}, 'utf8')).entries[0]; console.log(e.preset, e.demand.cpu, e.demand.ram)`;
+        for (const [args, text] of [[[], 'mid 40 1.5'], [['--as', 'high'], 'high 75 2.5'], [['--as', 'build'], 'build 50 2'], [['--as', 'test'], 'test 33 2'], [['--as', 'timed'], 'exclusive 100 2'], [['--as', 'low', '--exclusive'], 'exclusive 20 1']]) {
+            const r = m.gate(['run', ...args, '--', process.execPath, '-e', js]);
+            check(r.code === 0 && r.out.includes(text), `${args.join(' ')}: ${r.code} ${r.out}`);
+        }
+        const r = m.gate(['run', '--as', 'none', '--', process.execPath, '-e', '0']);
+        check(r.code === 2 && /known: .*low, mid, high, gpu, disk/.test(r.out) && !r.out.includes('build'), r.out);
+        const { presets } = JSON.parse(m.gate(['config']).out.replace(/^[^{]*/, ''));
+        check(!presets.build && presets.test.cpu === 33, `config: ${JSON.stringify(presets)}`);
+    },
+    async 'estimates: from the same folder of the project, in any worktree'(m) {
+        const repo = m.path('repo'), tree = m.path('tree');
+        for (const d of ['a', 'b']) { mkdirSync(join(repo, d), { recursive: true }); writeFileSync(join(repo, d, 'f'), ''); }
+        for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 't'], ['worktree', 'add', '-q', tree]]) {
+            const g = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
+            check(g.status === 0, `git ${args[0]}: ${g.stderr}`);
+        }
+        const js = `console.log('from ' + JSON.parse(require('fs').readFileSync(${JSON.stringify(m.state)}, 'utf8')).entries[0].estSource)`;
+        for (const [cwd, source] of [[join(repo, 'a'), 'unknown'], [join(repo, 'a'), 'history'], [join(repo, 'b'), 'unknown'], [repo, 'unknown'], [join(tree, 'a'), 'history'], [tree, 'history']]) {
+            const r = m.gate(['run', '--', process.execPath, '-e', js], null, cwd);
+            check(r.code === 0 && r.out.includes(`from ${source}`), `${cwd}, expected ${source}: ${r.code} ${r.out}`);
+        }
+        check(m.gate(['history', '--all']).out.includes(', in a'), 'history does not show the folder');
     },
     async 'bad queue options are refused'(m) {
         for (const [args, text] of [[['--urgent'], '--priority <n>'], [['--priority', '1.5'], 'whole number'], [['--pass-overs', '-1'], 'or null'], [['--priority'], 'whole number']]) {

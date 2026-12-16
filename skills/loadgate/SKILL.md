@@ -20,19 +20,19 @@ node "<skill>/loadgate.mjs" run --as <preset> --est <minutes> --label "<what it 
 - Output and exit code pass through; the gate's own lines start with `loadgate:` on stderr.
 - **Run it in the background whenever it may wait**, and don't poll: you're woken when it finishes. `--max-wait <min>` gives up with exit code 75.
 - **A run far past its estimate is stopped** with everything it started, exit code 124: after 4 times `--est` but at least 30 minutes more, or after 4 hours without an estimate. Pass `--timeout <min>` when a healthy run may take longer.
-- `--as` (default `build`), overridden with `--cpu <%> --ram <GB> --gpu <%> --disk <%>` or `--exclusive`:
+- `--as` (default `mid`): pick by how much this command loads the machine in this project, not by its kind; a test run can be any of the first three.
 
   | preset | CPU % | RAM GB | GPU % | disk % | for |
   |---|---|---|---|---|---|
-  | `build` | 50 | 2 | 0 | 30 | compiles, bundling, packaging |
-  | `test` | 40 | 1.5 | 0 | 20 | unit and integration suites |
-  | `e2e` | 40 | 2.5 | 30 | 20 | browser and UI tests, screenshot runs |
-  | `host` | 30 | 1.5 | 0 | 20 | starting a server, container or emulator (with `--until`) |
+  | `low` | 20 | 1 | 0 | 10 | one or two cores: a small project, a run limited to few threads, starting a light host |
+  | `mid` | 40 | 1.5 | 0 | 20 | several cores: one project's build or tests, a browser run |
+  | `high` | 75 | 2.5 | 0 | 30 | most cores: a whole solution, a full parallel suite |
   | `gpu` | 20 | 2 | 80 | 10 | rendering, image or model work |
-  | `io` | 10 | 1 | 0 | 70 | restores, imports, big downloads or copies |
-  | `timed` | exclusive | | | | benchmarks and timing runs; nothing joins them |
+  | `disk` | 10 | 1 | 0 | 70 | restores, imports, big downloads or copies |
 
-- `--est <minutes>`: always pass it; you know whether this is a filtered run, a cold build or the full suite. If unsure, `history [<text>]` shows this project's recent runs, estimated and actual.
+- `--cpu <%> --ram <GB> --gpu <%> --disk <%>` override single values when you know better, such as a thread limit you set, or `--gpu 30` for a browser run.
+- `--exclusive`: for benchmarks and timing runs; nothing runs beside it.
+- `--est <minutes>`: always pass it; you know whether this is a filtered run, a cold build or the full suite. If unsure, `history [<text>]` shows this project's recent runs, estimated and actual. Without it, the gate uses earlier runs of the same command in the same folder of the project, in any worktree.
 - `--label`: what others see in the queue (`B3 full tests`).
 - `--priority <n>`: any whole number, default 0; higher goes first. Above 0 only for work other sessions are blocked on (`10`) or when the user says so; below 0 for work that can wait.
 - `--pass-overs <n>|null`: how many requests behind this one in the queue may start before it while it doesn't fit (default 3). `0` lets none through, `null` any number: pass it for batches that can wait as long as needed. Higher-priority requests never count.
@@ -42,7 +42,7 @@ node "<skill>/loadgate.mjs" run --as <preset> --est <minutes> --label "<what it 
 
 ## Sleep
 
-While anything gated runs or waits, and for a minute after, loadgate keeps a machine on mains power from going to sleep by itself; the screen may still turn off. `status` says whether it does. It doesn't on battery, or with `config --set keepAwake=false`, and a lid or power button set to sleep still sleeps the machine. Time asleep counts towards no limit or estimate. An exclusive or `timed` run that the machine slept through exits with 76: its measurements are worthless, so run it again.
+While anything gated runs or waits, and for a minute after, loadgate keeps a machine on mains power from going to sleep by itself; the screen may still turn off. `status` says whether it does. It doesn't on battery, or with `config --set keepAwake=false`, and a lid or power button set to sleep still sleeps the machine. Time asleep counts towards no limit or estimate. An exclusive run that the machine slept through exits with 76: its measurements are worthless, so run it again.
 
 ## The queue
 
@@ -52,4 +52,4 @@ When the user invokes this skill without arguments or asks about the queue, run 
 
 ## Machine config
 
-The first request on a machine writes `loadgate/config.json` in the skillbelle folder (`$SKILLBELLE_HOME`, else `~/skillbelle/`) and prints its path: tell the user once. `config` shows it, `config --set <key>=<value>` changes it (`capacity.ram=12`, `presets.build.ram=3`, `stopAfter.timesEstimate=6`), `config --reset` detects again. Leave the rest of that folder to the script.
+The first request on a machine writes `loadgate/config.json` in the skillbelle folder (`$SKILLBELLE_HOME`, else `~/skillbelle/`) and prints its path: tell the user once. `config` shows it, `config --set <key>=<value>` changes it (`capacity.ram=12`, `presets.high.ram=4`, `stopAfter.timesEstimate=6`), `config --reset` detects again. Leave the rest of that folder to the script.

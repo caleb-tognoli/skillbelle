@@ -31,11 +31,18 @@ const EXIT_MAX_WAIT = 75, EXIT_SLEPT = 76, EXIT_STOPPED = 124;
 const STOP_AFTER = { timesEstimate: 4, extraMinutes: 30, noEstimateMinutes: 240 };
 
 const PRESETS = {
+    low: { cpu: 20, ram: 1, gpu: 0, disk: 10 },
+    mid: { cpu: 40, ram: 1.5, gpu: 0, disk: 20 },
+    high: { cpu: 75, ram: 2.5, gpu: 0, disk: 30 },
+    gpu: { cpu: 20, ram: 2, gpu: 80, disk: 10 },
+    disk: { cpu: 10, ram: 1, gpu: 0, disk: 70 },
+};
+// Presets of earlier versions: still accepted, no longer listed.
+const OLD_PRESETS = {
     build: { cpu: 50, ram: 2, gpu: 0, disk: 30 },
     test: { cpu: 40, ram: 1.5, gpu: 0, disk: 20 },
     e2e: { cpu: 40, ram: 2.5, gpu: 30, disk: 20 },
     host: { cpu: 30, ram: 1.5, gpu: 0, disk: 20 },
-    gpu: { cpu: 20, ram: 2, gpu: 80, disk: 10 },
     io: { cpu: 10, ram: 1, gpu: 0, disk: 70 },
     timed: { cpu: 100, ram: 2, gpu: 0, disk: 0, exclusive: true },
 };
@@ -172,6 +179,8 @@ function loadConfig() {
     }
     const cfg = readJson(CONFIG) ?? defaultConfig();
     cfg.presets = { ...PRESETS, ...(cfg.presets ?? {}) };
+    // Earlier versions wrote their presets into the config: keep only those the user changed.
+    for (const n in OLD_PRESETS) if (JSON.stringify(cfg.presets[n]) === JSON.stringify(OLD_PRESETS[n])) delete cfg.presets[n];
     if (!validPassOvers(cfg.passOvers)) cfg.passOvers = PASS_OVERS;
     if (!(cfg.historyMaxKB > 0)) cfg.historyMaxKB = HISTORY_MAX_KB;
     cfg.stopAfter = { ...STOP_AFTER, ...cfg.stopAfter };
@@ -458,13 +467,16 @@ function decide(st, id, cfg, live) {
 }
 
 // ---------- estimates ----------
+// `project` is the repository, the same for all its worktrees; `top` this checkout; `dir` the folder inside it ('' at its root).
 function projectRoot(cwd) {
     const r = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd, encoding: 'utf8' });
     const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' });
+    const prefix = spawnSync('git', ['rev-parse', '--show-prefix'], { cwd, encoding: 'utf8' });
     const common = r.status === 0 ? r.stdout.trim() : null;
     return {
         project: common ? dirname(common).replace(/\\/g, '/') : cwd.replace(/\\/g, '/'),
         top: top.status === 0 ? top.stdout.trim().replace(/\\/g, '/') : cwd.replace(/\\/g, '/'),
+        dir: prefix.status === 0 ? prefix.stdout.trim().replace(/\/$/, '') : '',
     };
 }
 // The agent session this process belongs to, or null when the agent doesn't expose one.
@@ -489,13 +501,13 @@ function addHistory(run, maxKB) {
         } finally { unlock(); }
     } catch (e) { log(`could not record the run: ${e.message}`); }
 }
-// Keeps the newest runs that fit in `maxBytes`, with at most 10 successful and 10 failed ones per command,
+// Keeps the newest runs that fit in `maxBytes`, with at most 10 successful and 10 failed ones per command and folder,
 // so commands that run often don't push out the estimates of rare ones.
 function pruneHistory(maxBytes) {
     const seen = new Map(), kept = [];
     let bytes = 0;
     for (const h of readHistory().reverse()) {
-        const k = JSON.stringify([h.project, h.key, h.exit === 0]), n = seen.get(k) ?? 0;
+        const k = JSON.stringify([h.project, h.dir, h.key, h.exit === 0]), n = seen.get(k) ?? 0;
         if (n >= 10) continue;
         const line = JSON.stringify(h) + '\n';
         bytes += Buffer.byteLength(line);
@@ -505,8 +517,9 @@ function pruneHistory(maxBytes) {
     }
     replaceFile(HISTORY, kept.reverse().join(''));
 }
-function historyMedian(project, key) {
-    const runs = readHistory().filter(h => h.project === project && h.key === key && h.exit !== EXIT_STOPPED);   // a stopped run's time says nothing
+// Only runs from the same folder count: `dotnet test` in another one is other work. Runs recorded without a folder match none.
+function historyMedian(project, dir, key) {
+    const runs = readHistory().filter(h => h.project === project && h.dir === dir && h.key === key && h.exit !== EXIT_STOPPED);   // a stopped run's time says nothing
     const ok = runs.filter(h => h.exit === 0);
     const pick = (ok.length ? ok : runs).slice(-5).map(h => h.minutes).sort((a, b) => a - b);
     return pick.length ? Math.max(0.1, round1(pick[Math.floor(pick.length / 2)])) : null;
@@ -630,26 +643,25 @@ async function cmdRun(argv) {
     if (outer && await holdsSlot(outer)) return runNested(opts, rest, startCommand, outer, label);
 
     const cfg = loadConfig();
-    const presetName = opts.as ?? 'build';
-    const preset = cfg.presets[presetName];
-    if (!preset) die(`unknown preset "${presetName}"; known: ${Object.keys(cfg.presets).join(', ')}`);
-    const demand = { ...preset };
+    const presetName = opts.as ?? 'mid';
+    const demand = { ...OLD_PRESETS[presetName], ...cfg.presets[presetName] };
+    if (!Object.keys(demand).length) die(`unknown preset "${presetName}"; known: ${Object.keys(cfg.presets).join(', ')}`);
     for (const r of RES) if (opts[r] != null) demand[r] = Number(opts[r]);
     if (opts.exclusive) demand.exclusive = true;
     for (const r of RES) if (!(demand[r] >= 0)) die(`--${r} must be a number`);
     for (const r of RES) demand[r] = Math.min(demand[r], cfg.capacity[r]);
 
     const cwd = process.cwd();
-    const { project, top } = projectRoot(cwd);
+    const { project, top, dir } = projectRoot(cwd);
     const key = commandKey(command, top) + (opts.until ? ` [until ${opts.until}]` : '');
     let est = minutesOption(opts, 'est'), estSource = 'caller';
-    if (est == null) { est = skipBusy(() => historyMedian(project, key)) ?? null; estSource = est == null ? 'unknown' : 'history'; }
+    if (est == null) { est = skipBusy(() => historyMedian(project, dir, key)) ?? null; estSource = est == null ? 'unknown' : 'history'; }
     let timeout = (opts.until ? minutesOption(opts, 'ready-timeout') : null) ?? minutesOption(opts, 'timeout') ?? stopAfter(est, cfg);
     const maxWait = opts['max-wait'] != null ? Number(opts['max-wait']) * 60000 : null;
 
     const id = randomBytes(3).toString('hex');
     const enqueuedAt = now();
-    const entry = { id, pid: process.pid, childPid: null, session: SESSION, cwd: cwd.replace(/\\/g, '/'), project, label, command, key, preset: presetName, demand, est, estSource, priority, passOvers: passOvers === undefined ? cfg.passOvers : passOvers, timeout, enqueuedAt, slept: 0, passedOver: 0, state: 'waiting' };
+    const entry = { id, pid: process.pid, childPid: null, session: SESSION, cwd: cwd.replace(/\\/g, '/'), project, label, command, key, preset: demand.exclusive ? 'exclusive' : presetName, demand, est, estSource, priority, passOvers: passOvers === undefined ? cfg.passOvers : passOvers, timeout, enqueuedAt, slept: 0, passedOver: 0, state: 'waiting' };
     removeOldTemps();
 
     let childPid = null;
@@ -702,7 +714,7 @@ async function cmdRun(argv) {
     const clock = new AwakeClock(), waited = waiting.elapsed();
     log(`started "${label}"${waited > 3000 ? ` after waiting ${fmtMin(waited)}` : ''} [${demandText(demand)}]`);
 
-    const record = (exit, extra = {}) => addHistory({ at: new Date().toISOString(), project, key, label, preset: presetName, est: opts.est != null ? Number(opts.est) : null, minutes: round1(clock.elapsed() / 60000), waited: round1(waited / 60000), exit, ...(clock.slept ? { slept: round1(clock.slept / 60000) } : {}), ...extra }, cfg.historyMaxKB);
+    const record = (exit, extra = {}) => addHistory({ at: new Date().toISOString(), project, dir, key, label, preset: entry.preset, est: opts.est != null ? Number(opts.est) : null, minutes: round1(clock.elapsed() / 60000), waited: round1(waited / 60000), exit, ...(clock.slept ? { slept: round1(clock.slept / 60000) } : {}), ...extra }, cfg.historyMaxKB);
     const job = {
         id, label, clock, env: { ...process.env, LOADGATE_HELD: id }, limit: () => timeout, leave,
         started(pid) { childPid = pid; untilSaved(st => { const me = st.entries.find(e => e.id === id); if (me) me.childPid = pid; }); },
@@ -870,10 +882,10 @@ function cmdHistory(argv) {
     let rows = readHistory();
     if (!opts.all) { const { project } = projectRoot(process.cwd()); rows = rows.filter(h => h.project === project); }
     const text = pos.join(' ').toLowerCase();
-    if (text) rows = rows.filter(h => `${h.label} ${h.key}`.toLowerCase().includes(text));
+    if (text) rows = rows.filter(h => `${h.label} ${h.key} ${h.dir ?? ''}`.toLowerCase().includes(text));
     rows = rows.slice(-limit);
     if (!rows.length) { console.log('no matching runs'); return; }
-    for (const h of rows) console.log(`${h.at.slice(0, 16).replace('T', ' ')} "${h.label}" [${h.preset}] ${h.minutes}m (est ${h.est ?? '-'}m), waited ${h.waited}m, exit ${h.exit}${h.exit === EXIT_STOPPED ? ' (stopped)' : ''}${h.slept ? `, slept ${h.slept}m` : ''}${h.until ? `, until ${h.until}` : ''}`);
+    for (const h of rows) console.log(`${h.at.slice(0, 16).replace('T', ' ')} "${h.label}" [${h.preset}] ${h.minutes}m (est ${h.est ?? '-'}m), waited ${h.waited}m, exit ${h.exit}${h.exit === EXIT_STOPPED ? ' (stopped)' : ''}${h.slept ? `, slept ${h.slept}m` : ''}${h.until ? `, until ${h.until}` : ''}${h.dir ? `, in ${h.dir}` : ''}`);
 }
 
 function cmdConfig(argv) {
@@ -882,7 +894,7 @@ function cmdConfig(argv) {
     const cfg = loadConfig();
     for (const kv of opts.set) {
         const m = /^([\w.]+)=(.+)$/.exec(kv ?? '');
-        if (!m) die(`--set takes <key>=<value>, e.g. capacity.ram=12 or presets.build.ram=3`);
+        if (!m) die(`--set takes <key>=<value>, e.g. capacity.ram=12 or presets.high.ram=4`);
         const path = m[1].split('.'), val = isNaN(Number(m[2])) ? (m[2] === 'true' ? true : m[2] === 'false' ? false : m[2] === 'null' ? null : m[2]) : Number(m[2]);
         let o = cfg;
         for (const p of path.slice(0, -1)) o = o[p] ??= {};
