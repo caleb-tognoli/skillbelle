@@ -31,7 +31,7 @@ const TICK_MS = 2000, UNKNOWN_EST_MIN = 10, HISTORY_MAX_KB = 1024, PASS_OVERS = 
 const PAGE_PORT = 47800, PAGE_IDLE_MS = 60 * 60000, PAGE_RECENT = 10;
 const EXIT_MAX_WAIT = 75, EXIT_SLEPT = 76, EXIT_STOPPED = 124;
 // When a run is stopped: at `timesEstimate` times its estimate but at least `extraMinutes` past it, or at `noEstimateMinutes`.
-const STOP_AFTER = { timesEstimate: 4, extraMinutes: 30, noEstimateMinutes: 240 };
+const STOP_AFTER = { timesEstimate: 4, extraMinutes: 10, noEstimateMinutes: 240 };
 
 const PRESETS = {
     low: { cpu: 20, ram: 1, gpu: 0, disk: 10 },
@@ -523,12 +523,13 @@ function pruneHistory(maxBytes) {
     }
     replaceFile(HISTORY, kept.reverse().join(''));
 }
-// Only runs from the same folder count: `dotnet test` in another one is other work. Runs recorded without a folder match none.
-function historyMedian(project, dir, key) {
+// The median of this command's last runs and how many it took, or null. Only runs from the same folder count:
+// `dotnet test` in another one is other work. Runs recorded without a folder match none.
+function historyEstimate(project, dir, key) {
     const runs = readHistory().filter(h => h.project === project && h.dir === dir && h.key === key && h.exit !== EXIT_STOPPED);   // a stopped run's time says nothing
     const ok = runs.filter(h => h.exit === 0);
     const pick = (ok.length ? ok : runs).slice(-5).map(h => h.minutes).sort((a, b) => a - b);
-    return pick.length ? Math.max(0.1, round1(pick[Math.floor(pick.length / 2)])) : null;
+    return pick.length ? { est: Math.max(0.1, round1(pick[Math.floor(pick.length / 2)])), runs: pick.length } : null;
 }
 // Minutes after which a run with this estimate is stopped.
 const stopAfter = (est, { stopAfter: s }) => est == null ? s.noEstimateMinutes : round1(Math.max(est * s.timesEstimate, est + s.extraMinutes));
@@ -660,8 +661,11 @@ async function cmdRun(argv) {
     const cwd = process.cwd();
     const { project, top, dir } = projectRoot(cwd);
     const key = commandKey(command, top) + (opts.until ? ` [until ${opts.until}]` : '');
-    let est = minutesOption(opts, 'est'), estSource = 'caller';
-    if (est == null) { est = skipBusy(() => historyMedian(project, dir, key)) ?? null; estSource = est == null ? 'unknown' : 'history'; }
+    // Earlier runs know better than a guess: --est counts only for a command with no history.
+    const guess = minutesOption(opts, 'est'), past = skipBusy(() => historyEstimate(project, dir, key)) ?? null;
+    const est = past?.est ?? guess ?? null, estSource = past ? 'history' : guess != null ? 'caller' : 'unknown';
+    const estText = past ? `est ${est}m from ${past.runs} earlier run${past.runs > 1 ? 's' : ''}${guess != null && guess !== est ? ` (--est ${guess} not used)` : ''}`
+        : guess != null ? `est ${est}m from --est` : 'no estimate';
     let timeout = (opts.until ? minutesOption(opts, 'ready-timeout') : null) ?? minutesOption(opts, 'timeout') ?? stopAfter(est, cfg);
     const maxWait = opts['max-wait'] != null ? Number(opts['max-wait']) * 60000 : null;
 
@@ -709,7 +713,7 @@ async function cmdRun(argv) {
         const report = `${res.position}|${res.reason.replace(/[\d.]+/g, '#')}`;
         if (report !== lastReport || now() - lastReportAt > 10 * 60000) {
             const eta = res.eta ? `, start in ~${fmtMin(res.eta.at - now())}${res.eta.unknown ? '+' : ''}` : '';
-            log(`${lastReport ? 'still waiting' : `queued "${label}" [${demandText(demand)}; est ${est ?? '?'}m, ${estSource}]`}: ${res.position ? `position ${res.position}${eta}; ` : ''}${res.reason}`);
+            log(`${lastReport ? 'still waiting' : `queued "${label}" [${demandText(demand)}; ${estText}]`}: ${res.position ? `position ${res.position}${eta}; ` : ''}${res.reason}`);
             lastReport = report; lastReportAt = now();
         }
         await sleep(TICK_MS);
@@ -718,9 +722,9 @@ async function cmdRun(argv) {
         if (waiting.slept > slept) busySince = null;
     }
     const clock = new AwakeClock(), waited = waiting.elapsed();
-    log(`started "${label}"${waited > 3000 ? ` after waiting ${fmtMin(waited)}` : ''} [${demandText(demand)}]`);
+    log(`started "${label}"${waited > 3000 ? ` after waiting ${fmtMin(waited)}` : ''} [${demandText(demand)}; ${estText}]`);
 
-    const record = (exit, extra = {}) => addHistory({ at: new Date().toISOString(), project, dir, key, label, preset: entry.preset, est: opts.est != null ? Number(opts.est) : null, minutes: round1(clock.elapsed() / 60000), waited: round1(waited / 60000), exit, ...(clock.slept ? { slept: round1(clock.slept / 60000) } : {}), ...extra }, cfg.historyMaxKB);
+    const record = (exit, extra = {}) => addHistory({ at: new Date().toISOString(), project, dir, key, label, preset: entry.preset, est, estSource, ...(guess != null && guess !== est ? { guess } : {}), minutes: round1(clock.elapsed() / 60000), waited: round1(waited / 60000), exit, ...(clock.slept ? { slept: round1(clock.slept / 60000) } : {}), ...extra }, cfg.historyMaxKB);
     const job = {
         id, label, clock, env: { ...process.env, LOADGATE_HELD: id }, limit: () => timeout, leave,
         started(pid) { childPid = pid; untilSaved(st => { const me = st.entries.find(e => e.id === id); if (me) me.childPid = pid; }); },
@@ -992,7 +996,7 @@ function cmdHistory(argv) {
     if (text) rows = rows.filter(h => `${h.label} ${h.key} ${h.dir ?? ''}`.toLowerCase().includes(text));
     rows = rows.slice(-limit);
     if (!rows.length) { console.log('no matching runs'); return; }
-    for (const h of rows) console.log(`${h.at.slice(0, 16).replace('T', ' ')} "${h.label}" [${h.preset}] ${h.minutes}m (est ${h.est ?? '-'}m), waited ${h.waited}m, exit ${h.exit}${h.exit === EXIT_STOPPED ? ' (stopped)' : ''}${h.slept ? `, slept ${h.slept}m` : ''}${h.until ? `, until ${h.until}` : ''}${h.dir ? `, in ${h.dir}` : ''}`);
+    for (const h of rows) console.log(`${h.at.slice(0, 16).replace('T', ' ')} "${h.label}" [${h.preset}] ${h.minutes}m (est ${h.est ?? '-'}m${h.estSource ? ` from ${h.estSource}` : ''}${h.guess != null ? `, guessed ${h.guess}m` : ''}), waited ${h.waited}m, exit ${h.exit}${h.exit === EXIT_STOPPED ? ' (stopped)' : ''}${h.slept ? `, slept ${h.slept}m` : ''}${h.until ? `, until ${h.until}` : ''}${h.dir ? `, in ${h.dir}` : ''}`);
 }
 
 function cmdConfig(argv) {

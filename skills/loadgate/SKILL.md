@@ -19,7 +19,7 @@ node "<skill>/loadgate.mjs" run --as <preset> --est <minutes> --label "<what it 
 - Arguments after `--` are passed on exactly; quote them for your own shell as usual. For shell syntax (`&&`, pipes, redirects), pass the whole line as **one** quoted argument (cmd on Windows, sh elsewhere); for PowerShell, `-- pwsh -NoProfile -Command "…"`.
 - Output and exit code pass through; the gate's own lines start with `loadgate:` on stderr.
 - **Run it in the background whenever it may wait**, and don't poll: you're woken when it finishes. `--max-wait <min>` gives up with exit code 75.
-- **A run far past its estimate is stopped** with everything it started, exit code 124: after 4 times `--est` but at least 30 minutes more, or after 4 hours without an estimate. Pass `--timeout <min>` when a healthy run may take longer.
+- **A run far past its estimate is stopped** with everything it started, exit code 124: after 4 times its estimate but at least 10 minutes more, or after 4 hours without an estimate. Pass `--timeout <min>` when a healthy run may take longer.
 - `--as` (default `mid`): pick by how much this command loads the machine in this project, not by its kind; a test run can be any of the first three.
 
   | preset | CPU % | RAM GB | GPU % | disk % | for |
@@ -32,7 +32,7 @@ node "<skill>/loadgate.mjs" run --as <preset> --est <minutes> --label "<what it 
 
 - `--cpu <%> --ram <GB> --gpu <%> --disk <%>` override single values when you know better, such as a thread limit you set, or `--gpu 30` for a browser run.
 - `--exclusive`: for benchmarks and timing runs; nothing runs beside it.
-- `--est <minutes>`: always pass it; you know whether this is a filtered run, a cold build or the full suite. If unsure, `history [<text>]` shows this project's recent runs, estimated and actual. Without it, the gate uses earlier runs of the same command in the same folder of the project, in any worktree.
+- `--est <minutes>`: always pass a quick guess; don't look anything up. It counts only the first time: once the same command has run in the same folder of the project, in any worktree, the median of its last runs replaces it. The start line says which estimate was used. For a run you know will be far slower than before, such as a cold build, pass `--timeout`.
 - `--label`: what others see in the queue (`B3 full tests`).
 - `--priority <n>`: any whole number, default 0; higher goes first. Above 0 only for work other sessions are blocked on (`10`) or when the user says so; below 0 for work that can wait.
 - `--pass-overs <n>|null`: how many requests behind this one in the queue may start before it while it doesn't fit (default 3). `0` lets none through, `null` any number: pass it for batches that can wait as long as needed. Higher-priority requests never count.

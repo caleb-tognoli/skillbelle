@@ -250,7 +250,7 @@ const tests = {
         check(m.history().find(h => h.label === 'a').exit === 124, 'the stop was not recorded');
     },
     async 'stop limit: defaults from the estimate'(m) {
-        const limits = [['3', 33], ['15', 60], [null, 240]];
+        const limits = [['3', 13], ['15', 60], [null, 240]];
         for (const [i, [est, want]] of limits.entries()) {
             const r = m.run(`e${i}`, 3000, 0, est ? ['--est', est] : [], !est);
             await until(`e${i} running`, () => m.entries().some(e => e.label === `e${i}`));
@@ -319,6 +319,14 @@ const tests = {
             check(r.code === 0 && r.out.includes(`from ${source}`), `${cwd}, expected ${source}: ${r.code} ${r.out}`);
         }
         check(m.gate(['history', '--all']).out.includes(', in a'), 'history does not show the folder');
+        // A guess counts only without history, and the start line and the record say which estimate was used.
+        const guessed = m.gate(['run', '--est', '7', '--', process.execPath, '-e', js], null, join(repo, 'b'));
+        check(guessed.out.includes('from history') && /est [\d.]+m from 1 earlier run \(--est 7 not used\)/.test(guessed.out), `a guess beside history: ${guessed.out}`);
+        const first = m.gate(['run', '--est', '7', '--', process.execPath, '-e', js + '; 1'], null, join(repo, 'b'));
+        check(first.out.includes('from caller') && first.out.includes('est 7m from --est'), `a guess without history: ${first.out}`);
+        const [h1, h2] = m.history().slice(-2);
+        check(h1.estSource === 'history' && h1.guess === 7 && h2.estSource === 'caller' && h2.est === 7 && h2.guess === undefined, `records: ${JSON.stringify([h1, h2])}`);
+        check(/from history, guessed 7m/.test(m.gate(['history', '--all']).out), 'history does not show the guess');
     },
     async 'page: serves the live queue to this machine only, one server at a time'(m) {
         const ask = (url, headers = {}) => new Promise((ok, fail) => get(url, { headers }, r => { let body = ''; r.on('data', d => { body += d; }); r.on('end', () => ok({ code: r.statusCode, body })); }).on('error', fail));
