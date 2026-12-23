@@ -4,7 +4,7 @@
 //   node cleanup.mjs scan [--scratch <dir>] [--base <b>] [--targets <a,b>]
 //        read-only: worktree, branch and where it landed, remote branch and PRs, uncommitted files,
 //        processes, containers, scratch files, screenshots topics and backlog items it may concern
-//   node cleanup.mjs finish [--kill <pid,..>] [--delete <path> ...] [--topic <slug>] [--dotnet]
+//   node cleanup.mjs finish [--kill <pid,..>] [--delete <path> ...] [--topic <slug>]
 //                           [--keep-branch] [--keep-worktree] [--delete-remote] [--force]
 //                           [--base <b>] [--targets <a,b>]
 //        stops and deletes what it is given, then removes this session's branch (only if it landed)
@@ -23,7 +23,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const WIN = process.platform === 'win32';
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FLAGS = ['dotnet', 'keep-branch', 'keep-worktree', 'delete-remote', 'force'];
+const FLAGS = ['keep-branch', 'keep-worktree', 'delete-remote', 'force'];
 const [cmd, ...argv] = process.argv.slice(2), opts = { delete: [] };
 for (let i = 0; i < argv.length; i++) {
     const k = argv[i].replace(/^--/, '');
@@ -187,7 +187,6 @@ async function scan() {
 async function finish() {
     const pids = list(opts.kill);
     for (const p of pids) console.log(kill(p) ? `stopped ${p}` : `could not stop ${p} (already gone?)`);
-    if (opts.dotnet) { sh('dotnet', ['build-server', 'shutdown'], { timeout: 60000 }); console.log('dotnet build servers stopped'); }
 
     const home = process.env.SKILLBELLE_HOME ? resolve(process.env.SKILLBELLE_HOME) : join(homedir(), 'skillbelle');
     let removed = 0;

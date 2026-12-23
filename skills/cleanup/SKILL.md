@@ -15,6 +15,7 @@ Options:
 ## Ground rules
 
 - **Only remove what THIS session created**, going by its history. If you can't tell, leave it and list it in the report.
+- Never shut down build servers or other processes that sessions share, only the ones this session started.
 - Never touch the user's own terminals, the base branch, files from before the session, shared or production databases, or anything in the skillbelle folder (`$SKILLBELLE_HOME`, else `~/skillbelle/`).
 - What can't be recovered and isn't clearly throwaway needs one confirmation, everything batched into a single question, unless `--force`.
 
@@ -57,10 +58,10 @@ Wait for any children first: say which ones and stop; resume when they report. A
 Then everything else in one call:
 
 ```
-node "<skill>/cleanup.mjs" finish [--kill <pid>,…] [--delete <path>]… [--topic <slug>] [--dotnet] [--targets …]
+node "<skill>/cleanup.mjs" finish [--kill <pid>,…] [--delete <path>]… [--topic <slug>] [--targets …]
 ```
 
-- `--kill`: the processes from the scan that are yours. `--dotnet`: also shut down the .NET build servers, if you built .NET here.
+- `--kill`: the processes from the scan that are yours.
 - `--delete`: your scratch entries and probe files, by name; the scratch directory may hold another session's.
 - `--topic`: the screenshots topic folder this session created; it moves to `_done/`. Not one you only added to, nor one inside a parent's run folder.
 - It then deletes the branch, only if it landed, and removes the worktree. On Windows that happens once the session has exited, and the output names the log.
