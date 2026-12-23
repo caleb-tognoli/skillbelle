@@ -12,10 +12,11 @@ Write a small **scenario** file in your scratch directory (never in the repo) an
 node "<skill>/shots.mjs" <scenario.mjs> --topic <topic>[/<subfolder>] [baseUrl]
 ```
 
-- `--topic` saves into the project's screenshots folder (`screenshots/<project>/` in the skillbelle folder: `$SKILLBELLE_HOME`, else `~/skillbelle/`), found by its git remote or created. Give a folder path instead for shots that aren't for the user.
+- `--topic` saves into the project's screenshots folder (`screenshots/<project>/` in the skillbelle folder: `$SKILLBELLE_HOME`, else `~/skillbelle/`), found by its git remote or created. Run it from the project's repository or a worktree of it, not from your scratch directory; for an app without a repository, add `--project <name>`. Give a folder path instead for shots that aren't for the user.
 - It prints each shot's name, the folder and a **contact sheet**, saved next to the scenario, that tiles all the run's shots. **Check your shots on the sheet**, and open a single one only for a detail the sheet doesn't show. A wrong state photographed is not proof.
 - Exit codes: 0 ok, 1 step error, 124 timeout. Run it in the foreground when you can.
 - `SHOTS_TIMEOUT` (ms, default 300000) limits the whole run: raise it for slow cold starts. Also `SHOTS_READY`, `SHOTS_BROWSER`, `SHOTS_BASE`.
+- **For a new set of several shots, use a helper** if you can start one on a smaller, cheaper model (and aren't one yourself). Give it this file, the URL, the topic, how to sign in, and a list of the shots with what each must prove. It writes the scenario, runs and fixes it, checks the pictures, and reports the contact sheet's path and every point that doesn't hold or that it couldn't reach. Then look at the sheet yourself. Do single shots and reshoots yourself: starting a helper costs more than they do.
 
 ## Where shots go
 

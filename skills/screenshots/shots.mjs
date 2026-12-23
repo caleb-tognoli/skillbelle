@@ -1,6 +1,6 @@
 // Shared screenshot runner for every agent session (skill: screenshots, SKILL.md next to this file).
 //
-//   node shots.mjs <scenario.mjs> --topic <topic>[/<subfolder>] [baseUrl] [--no-sheet]
+//   node shots.mjs <scenario.mjs> --topic <topic>[/<subfolder>] [--project <name>] [baseUrl] [--no-sheet]
 //   node shots.mjs <scenario.mjs> <outDir> [baseUrl] [--no-sheet]
 //
 // Drives a fresh headless Edge over CDP with a throwaway profile, runs the scenario's steps and
@@ -29,10 +29,11 @@ import { topicDir } from './project.mjs';
 const args = process.argv.slice(2);
 const noSheet = args.includes('--no-sheet') && args.splice(args.indexOf('--no-sheet'), 1);
 const topicAt = args.indexOf('--topic'), topic = topicAt >= 0 ? args.splice(topicAt, 2)[1] : undefined;
-if (topic) args.splice(1, 0, topicDir(topic));
+const projectAt = args.indexOf('--project'), project = projectAt >= 0 ? args.splice(projectAt, 2)[1] : undefined;
+if (topic) try { args.splice(1, 0, topicDir(topic, { project })); } catch (e) { console.error('shots:', e.message); process.exit(2); }
 const [scenarioArg, outArg, baseArg] = args;
 if (!scenarioArg || !outArg) {
-    console.error('usage: node shots.mjs <scenario.mjs> --topic <topic> | <outDir> [baseUrl] [--no-sheet]');
+    console.error('usage: node shots.mjs <scenario.mjs> --topic <topic> [--project <name>] | <outDir> [baseUrl] [--no-sheet]');
     process.exit(2);
 }
 const scenario = await import(pathToFileURL(resolve(scenarioArg)).href);

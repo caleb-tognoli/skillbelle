@@ -3,9 +3,11 @@
 //
 //   node project.mjs [where]        the project folder, its topics and the user's notes
 //   node project.mjs done <topic>   moves that topic folder into _done/
+//   --project <name>                that project instead of the current folder's
 //
 // A project is matched by its git remote, else by its main checkout (so worktrees find it too), never
-// by folder name alone. Node 18+, no dependencies.
+// by folder name alone. Outside a repository only a project already registered for that path is found:
+// a new one needs --project, so scratch folders don't become projects. Node 18+, no dependencies.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -24,21 +26,29 @@ const dirs = d => { try { return readdirSync(d, { withFileTypes: true }).filter(
 export const slug = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'project';
 export const homeDir = () => join(process.env.SKILLBELLE_HOME ? resolve(process.env.SKILLBELLE_HOME.replace(/^~(?=$|[\\/])/, homedir())) : join(homedir(), 'skillbelle'), 'screenshots');
 
-export function projectDir({ cwd = process.cwd(), create = false } = {}) {
+// The main checkout, or null outside a repository.
+const checkout = cwd => {
     const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], cwd);
-    const main = common && basename(common) === '.git' ? dirname(common) : git(['rev-parse', '--show-toplevel'], cwd) ?? resolve(cwd);
+    return common && basename(common) === '.git' ? dirname(common) : git(['rev-parse', '--show-toplevel'], cwd);
+};
+const outside = cwd => `no git repository at ${resolve(cwd)}: run this from the project's repository, or name the project with --project <name> (existing: ${dirs(homeDir()).join(', ') || 'none'})`;
+
+export function projectDir({ cwd = process.cwd(), create = false, project } = {}) {
+    const repo = checkout(cwd), main = repo ?? resolve(cwd);
     const remote = git(['remote', 'get-url', 'origin'], cwd) ?? '';
     const home = homeDir();
     const known = dirs(home).map(d => { try { return { dir: join(home, d), text: readFileSync(join(home, d, 'README.md'), 'utf8') }; } catch { return null; } }).filter(Boolean);
-    const hit = (remote && known.find(k => normRemote(field(k.text, 'repo')) === normRemote(remote)))
+    const here = (remote && known.find(k => normRemote(field(k.text, 'repo')) === normRemote(remote)))
         || known.find(k => field(k.text, 'path') && normPath(field(k.text, 'path')) === normPath(main));
+    const hit = project ? known.find(k => basename(k.dir) === slug(project) || slug(field(k.text, 'project')) === slug(project)) : here;
     if (hit || !create) return hit?.dir ?? null;
-    const name = basename(main);
+    if (!repo && !project) throw new Error(outside(cwd));
+    const name = project ?? basename(main);
     let dir = join(home, slug(name));
     for (let n = 2; existsSync(dir); n++) dir = join(home, `${slug(name)}-${n}`);
     mkdirSync(join(dir, '_done'), { recursive: true });
     const url = remote.replace(/^([a-z+]+:\/\/)[^@/]*:[^@/]*@/i, '$1'); // never store a password from the remote URL
-    writeFileSync(join(dir, 'README.md'), `---\nproject: ${name}\nrepo: ${url}\npath: ${tilde(main)}\n---\n\n# ${name} screenshots\n`);
+    writeFileSync(join(dir, 'README.md'), `---\nproject: ${name}\nrepo: ${here ? '' : url}\npath: ${here ? '' : tilde(main)}\n---\n\n# ${name} screenshots\n`);
     return dir;
 }
 // A topic (or topic/subfolder) in the project folder, created if missing.
@@ -64,9 +74,11 @@ export function fileDone(topic, opts) {
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
-    const [cmd = 'where', arg] = process.argv.slice(2);
+    const args = process.argv.slice(2), at = args.indexOf('--project'), project = at >= 0 ? args.splice(at, 2)[1] : undefined;
+    const [cmd = 'where', arg] = args;
     if (cmd === 'where') {
-        const dir = projectDir();
+        const dir = projectDir({ project });
+        if (!dir && !project && !checkout(process.cwd())) { console.error(outside(process.cwd())); process.exit(2); }
         if (!dir) { console.log(`no folder for this project yet in ${homeDir()}; --topic creates it`); process.exit(0); }
         console.log(`folder: ${dir}`);
         const t = topics(dir);
@@ -74,8 +86,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
         const notes = readFileSync(join(dir, 'README.md'), 'utf8').replace(/^﻿?---[\s\S]*?\n---\s*/, '').replace(/^# .*\s*/, '').trim();
         if (notes) console.log(`the user's notes:\n${notes}`);
     } else if (cmd === 'done' && arg) {
-        const to = fileDone(arg);
+        const to = fileDone(arg, { project });
         console.log(to ? `filed: ${to}` : `no topic "${arg}" in this project's folder`);
         process.exit(to ? 0 : 1);
-    } else { console.log('usage: project.mjs [where] | done <topic>'); process.exit(2); }
+    } else { console.log('usage: project.mjs [where] | done <topic> [--project <name>]'); process.exit(2); }
 }
