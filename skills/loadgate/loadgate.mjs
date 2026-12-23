@@ -452,24 +452,33 @@ function blocker(e, st, cfg, live, brief) {
     if (rd && rd.disk != null && e.demand.disk > 0 && 100 - rd.disk < e.demand.disk / 2) return busy('disk', 100 - rd.disk);
     return null;
 }
+// Whether `e`, started at `t`, would end before a request with forecast `f` starts, even when it takes half as long again as
+// estimated. The extra minute covers the settle time, and keeps a row of tiny runs from holding back a request that is due.
+// Requests queued by a version without this rule (no `fillsGaps`) decide for themselves and never use it.
+const endsBefore = (e, t, f) => e.fillsGaps && e.est != null && !f.unknown && t + (e.est * 1.5 + 1) * 60000 <= f.at;
 // Why waiting entry `e` doesn't start now (its own fit, or the queue rules), or null if it can.
 function waitReason(e, st, cfg, live, brief) {
     const queue = order(st), idx = queue.indexOf(e);
     if (running(st).length === 0) return idx === 0 ? null : `"${queue[0].label}" is about to start first`;
     const own = blocker(e, st, cfg, live, brief);
     if (own) return own;
+    const fc = forecast(st, cfg), blocked = [];
+    // The blocked request ahead that holds `w` back: its pass-overs are used up, and `w` wouldn't end in time.
+    const heldBy = w => blocked.find(b => b.passedOver >= passLimit(b, cfg) && !endsBefore(w, now(), fc.get(b.id)));
     for (const ahead of queue.slice(0, idx)) {
-        if (!blocker(ahead, st, cfg, live)) return `"${ahead.label}" is next`;
-        if (ahead.passedOver >= passLimit(ahead, cfg)) return `"${ahead.label}" must start first`;
+        if (!blocker(ahead, st, cfg, live) && !heldBy(ahead)) return `"${ahead.label}" is next`;
+        blocked.push(ahead);
     }
-    return null;
+    const holder = heldBy(e);
+    return holder ? `"${holder.label}" must start first` : null;
 }
 // Decide under the lock whether `id` starts now. Returns { start, reason, position }.
 function decide(st, id, cfg, live) {
     const queue = order(st), idx = queue.findIndex(e => e.id === id);
     const reason = waitReason(queue[idx], st, cfg, live);
     if (reason) return { start: false, position: idx + 1, reason };
-    for (const ahead of queue.slice(0, idx)) ahead.passedOver += 1;
+    const fc = forecast(st, cfg);
+    for (const ahead of queue.slice(0, idx)) if (!endsBefore(queue[idx], now(), fc.get(ahead.id))) ahead.passedOver += 1;
     return { start: true };
 }
 
@@ -536,26 +545,25 @@ function historyEstimate(project, dir, key) {
 const stopAfter = (est, { stopAfter: s }) => est == null ? s.noEstimateMinutes : round1(Math.max(est * s.timesEstimate, est + s.extraMinutes));
 // When running `e` is stopped; NaN for one of an older version, which has no limit.
 const stopsAt = e => e.startedAt + (e.slept ?? 0) + e.timeout * 60000;
-// Expected start and end per entry, from declared demand and estimates only (live load ignored).
+// Expected start and end per entry, from declared demand and estimates only (live load and pass-overs ignored).
+// Each request is placed after those ahead of it in the queue, or before them where it ends in time.
 // `unknown` and `endUnknown` mark times that rest on a missing estimate.
 function forecast(st, cfg) {
     const t0 = now(), out = new Map();
-    const active = running(st).map(e => ({ demand: e.demand, end: Math.max(t0 + 60000, e.startedAt + (e.slept ?? 0) + (e.est ?? UNKNOWN_EST_MIN) * 60000), unknown: e.est == null }));
-    running(st).forEach((e, i) => out.set(e.id, { at: e.startedAt, unknown: false, end: active[i].end, endUnknown: active[i].unknown }));
+    const active = [], place = (e, f) => { out.set(e.id, f); active.push({ ...f, demand: e.demand }); };
+    for (const e of running(st)) place(e, { at: e.startedAt, unknown: false, end: Math.max(t0 + 60000, e.startedAt + (e.slept ?? 0) + (e.est ?? UNKNOWN_EST_MIN) * 60000), endUnknown: e.est == null });
     for (const w of order(st)) {
         let t = t0, unknown = false;
         for (;;) {
-            const live = active.filter(a => a.end > t);
+            const live = active.filter(a => a.end > t && !endsBefore(w, t, a));
             const fits = live.length === 0 || (!w.demand.exclusive && !live.some(a => a.demand.exclusive) &&
                 RES.every(r => live.reduce((s, a) => s + (a.demand[r] ?? 0), 0) + w.demand[r] <= cfg.capacity[r] + 1e-9));
             if (fits) break;
             const next = Math.min(...live.map(a => a.end));
-            unknown ||= live.some(a => a.unknown && a.end === next);
+            unknown ||= live.some(a => a.endUnknown && a.end === next);
             t = next;
         }
-        const end = t + (w.est ?? UNKNOWN_EST_MIN) * 60000;
-        out.set(w.id, { at: t, unknown, end, endUnknown: unknown || w.est == null });
-        active.push({ demand: w.demand, end, unknown: w.est == null });
+        place(w, { at: t, unknown, end: t + (w.est ?? UNKNOWN_EST_MIN) * 60000, endUnknown: unknown || w.est == null });
     }
     return out;
 }
@@ -672,7 +680,7 @@ async function cmdRun(argv) {
 
     const id = randomBytes(3).toString('hex');
     const enqueuedAt = now();
-    const entry = { id, pid: process.pid, childPid: null, session: SESSION, cwd: cwd.replace(/\\/g, '/'), project, label, command, key, preset: demand.exclusive ? 'exclusive' : presetName, demand, est, estSource, priority, passOvers: passOvers === undefined ? cfg.passOvers : passOvers, timeout, enqueuedAt, slept: 0, passedOver: 0, state: 'waiting' };
+    const entry = { id, pid: process.pid, childPid: null, session: SESSION, cwd: cwd.replace(/\\/g, '/'), project, label, command, key, preset: demand.exclusive ? 'exclusive' : presetName, demand, est, estSource, priority, passOvers: passOvers === undefined ? cfg.passOvers : passOvers, timeout, enqueuedAt, slept: 0, passedOver: 0, fillsGaps: true, state: 'waiting' };
     removeOldTemps();
 
     let childPid = null;

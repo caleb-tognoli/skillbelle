@@ -1,5 +1,5 @@
 // Self-test for loadgate.mjs: how the queue survives a state file that other programs hold, damage or leave behind,
-// who goes first (priorities, pass-over limits, `set`), presets, estimates from history, runs inside gated runs, the stop limit, machine sleep, and the live page.
+// who goes first (priorities, pass-over limits, short jobs passing blocked ones, `set`), presets, estimates from history, runs inside gated runs, the stop limit, machine sleep, and the live page.
 //   node <loadgate skill folder>/selftest.mjs [<other loadgate.mjs to test> [<text in the names of the tests to run>]]
 // Uses its own temporary SKILLBELLE_HOME, so the real queue isn't touched. Takes about five minutes; exit code 0 when all pass.
 // The tests that hold a file open need Windows, where an open file blocks its replacement; elsewhere they're skipped.
@@ -65,8 +65,8 @@ function machine() {
             return { code: r.status, out: r.stdout + r.stderr };
         },
         // Queues `label` and waits until it is in the state, so the order of arrival is certain.
-        async queue(label, ms, opts = [], cpu = 90) {
-            const r = this.run(label, ms, 0, [...opts, '--cpu', String(cpu)]);
+        async queue(label, ms, opts = [], cpu = 90, noEst = false) {
+            const r = this.run(label, ms, 0, [...opts, '--cpu', String(cpu)], noEst);
             await until(`${label} queued`, () => entries().some(e => e.label === label));
             return r;
         },
@@ -179,6 +179,43 @@ const tests = {
         check(await s2.exit === 0 && !big.started(), 's2 did not pass after null');
         m.end('a');
         check(await big.exit === 0 && await a.exit === 0, 'a or big died');
+    },
+    async 'short jobs: pass a blocked one when they end before it can start, without a pass-over'(m) {
+        // Declared GPU load, so what else runs on this machine can't hold anything back.
+        const queue = (label, ms, gpu, opts = [], noEst = false) => m.queue(label, ms, [...opts, '--gpu', String(gpu), '--disk', '0'], 1, noEst);
+        const a = await queue('a', null, 50, ['--est', '10']);
+        await until('a started', a.started);
+        const b = await queue('b', null, 45, ['--est', '3']);
+        await until('b started', b.started);
+        const big = await queue('big', 0, 90, ['--pass-overs', '1', '--priority', '5']);
+        const startIn = label => JSON.parse(m.gate(['status', '--json']).out).entries.find(e => e.label === label).startIn;
+        const passed = () => m.entries().find(e => e.label === 'big').passedOver, before = startIn('big');
+        check(before > 9 && before <= 10, `big starts in ${before}`);
+        const short = await queue('short', null, 1, ['--est', '1']);
+        await until('short started', short.started);
+        check(passed() === 0, 'a short job used a pass-over');
+        check(Math.abs(startIn('big') - before) <= 0.5, `big was pushed back: ${before}, then ${startIn('big')}`);
+        const long = await queue('long', null, 1, ['--est', '7']);
+        await until('long started', long.started);
+        check(passed() === 1, 'a long job used no pass-over');
+        const long2 = await queue('long2', 0, 1, ['--est', '7']), none = await queue('none', 0, 1, [], true);
+        const later = await queue('later', 0, 20, ['--est', '1']);   // fits once b has ended, and still ends before big starts
+        const last = await queue('last', 0, 1, ['--est', '1', '--priority', '-5']);
+        check(await last.exit === 0 && passed() === 1, `a short job was held back once the pass-overs were used up: ${last.err}`);
+        check(!long2.started() && !none.started(), 'a long job, or one without an estimate, passed a used-up limit');
+        check(startIn('later') > 1.5 && startIn('later') <= 3 && startIn('long2') > 9, `shown starts: later ${startIn('later')}, long2 ${startIn('long2')}`);
+        for (const n of ['short', 'long', 'b', 'a']) m.end(n);
+        for (const [n, r] of Object.entries({ a, b, big, short, long, long2, none, later })) check(await r.exit === 0, `${n} died: ${r.err}`);
+    },
+    async 'short jobs: wait when the start of the blocked one rests on a missing estimate'(m) {
+        const a = await m.queue('a', null, [], 50, true);
+        await until('a started', a.started);
+        const big = await m.queue('big', 0, ['--pass-overs', '0'], 90), short = await m.queue('short', 0, ['--est', '1'], 1);
+        await sleep(7000);
+        check(!short.started(), 'it passed on a guessed start');
+        m.end('a');
+        check(await a.exit === 0 && await big.exit === 0 && await short.exit === 0, 'one died');
+        check(m.order() === 'a big short', `ran as: ${m.order()}`);
     },
     async 'set: re-ranks own waiting requests only'(m) {
         const a = await m.queue('a', null), b = await m.queue('b', 0), c = await m.queue('c', 0);
