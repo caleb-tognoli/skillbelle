@@ -16,7 +16,11 @@ Commit as the user, in the repo's message style (the user's own commit rules win
 
 ## 1. Commit and prepare
 
-Commit this session's finished work first, so it lands with the rest, and delete its probe files. If the origin of a change is unclear, ask whether it belongs. Then, in the same command if you can:
+Commit this session's finished work first, so it lands with the rest, and delete its probe files. If the origin of a change is unclear, ask whether it belongs.
+
+If the project keeps its knowledge for agents in the repository (you know from its instructions, this session or your memory), write the project rules this session learned or corrected there (how it builds and runs, conventions, decisions with their reasons), in the same commit as the work: only what a future session needs and can't get from the code, git or the backlog. Follow the structure it has, fix an existing rule rather than adding a duplicate, and update its index when you add a file. No secrets, personal preferences or temporary notes. Don't ask first.
+
+Then, in the same command as the commit if you can:
 
 ```
 node "<skill>/land.mjs" prep [<base>] [--local]
@@ -54,4 +58,4 @@ node "<skill>/land.mjs" land --merge [-m …]
 
 ## 4. Report
 
-First the outcome line (`landed <strategy> <sha> onto <base>`, `already landed`, `committed on …`, `already on …` or `not landed: <why>`); a calling skill acts on it. Then in a few lines: why that strategy, what the sync brought and how conflicts and tests went, what landed, what still needs the user, and that nothing is pushed. Then carry on with the rest of the request, if there is one.
+First the outcome line (`landed <strategy> <sha> onto <base>`, `already landed`, `committed on …`, `already on …` or `not landed: <why>`); a calling skill acts on it. Then in a few lines: why that strategy, what the sync brought and how conflicts and tests went, what landed, each project rule written, quoted with its file, what still needs the user, and that nothing is pushed. Then carry on with the rest of the request, if there is one.
