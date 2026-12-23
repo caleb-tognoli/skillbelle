@@ -14,8 +14,7 @@ Options:
 
 ## Ground rules
 
-- **Only remove what THIS session created**, going by its history. If you can't tell, leave it and list it in the report.
-- Never shut down build servers or other processes that sessions share, only the ones this session started.
+- **Only remove or stop what THIS session created and no other session may be using**, going by its history. If you can't tell, leave it and say so when you close.
 - Never touch the user's own terminals, the base branch, files from before the session, shared or production databases, or anything in the skillbelle folder (`$SKILLBELLE_HOME`, else `~/skillbelle/`).
 - What can't be recovered and isn't clearly throwaway needs one confirmation, everything batched into a single question, unless `--force`.
 
