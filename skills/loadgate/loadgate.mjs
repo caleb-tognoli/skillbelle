@@ -8,6 +8,7 @@
 //                         -- <program> <arg>...  |  -- "<shell command line>"
 //   node loadgate.mjs set <id>... [--priority <n>] [--pass-overs <n>|null] [--timeout <min>] [--any]
 //   node loadgate.mjs status [--mine] [--json | --md <file>]
+//   node loadgate.mjs page
 //   node loadgate.mjs history [<text>] [--limit <n>] [--all]
 //   node loadgate.mjs config [--set <key>=<value> ...] [--reset]
 //
@@ -17,6 +18,7 @@ import { existsSync, readdirSync, mkdirSync, readFileSync, writeFileSync, rename
 import { homedir, cpus, totalmem, freemem, platform } from 'node:os';
 import { join, resolve, dirname, basename, extname, delimiter } from 'node:path';
 import { connect } from 'node:net';
+import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -26,6 +28,7 @@ const DIR = join(HOME, 'loadgate');
 const CONFIG = join(DIR, 'config.json'), STATE = join(DIR, 'state.json'), HISTORY = join(DIR, 'history.jsonl'), LOCK = join(DIR, 'state.lock');
 const RES = ['cpu', 'ram', 'gpu', 'disk'];
 const TICK_MS = 2000, UNKNOWN_EST_MIN = 10, HISTORY_MAX_KB = 1024, PASS_OVERS = 3, BUSY_LIMIT_MS = 10 * 60000;
+const PAGE_PORT = 47800, PAGE_IDLE_MS = 60 * 60000, PAGE_RECENT = 10;
 const EXIT_MAX_WAIT = 75, EXIT_SLEPT = 76, EXIT_STOPPED = 124;
 // When a run is stopped: at `timesEstimate` times its estimate but at least `extraMinutes` past it, or at `noEstimateMinutes`.
 const STOP_AFTER = { timesEstimate: 4, extraMinutes: 30, noEstimateMinutes: 240 };
@@ -422,38 +425,41 @@ function awakeText(st, cfg) {
 }
 
 // ---------- admission ----------
+// An amount of a resource as text; `named` adds its name.
+const amount = (r, n, named) => `${round1(n)}${r === 'ram' ? ' GB' : '%'}${named ? ` ${r === 'disk' ? 'disk' : r.toUpperCase()}` : ''}`;
 // Why `e` can't join the running work now, or null if it can. `live` holds the current readings.
+// "Unreserved" is what running work has not declared; "idle now" and "free now" are measured.
 function blocker(e, st, cfg, live) {
     const run = running(st);
     if (run.length === 0) return null;
-    if (run.some(r => r.demand.exclusive)) return 'an exclusive run is going';
-    if (e.demand.exclusive) return 'waits for the running work to finish (exclusive)';
+    if (run.some(r => r.demand.exclusive)) return 'an exclusive run is in progress';
+    if (e.demand.exclusive) return 'exclusive, waits for running work';
     for (const r of RES) {
         const used = run.reduce((s, x) => s + (x.demand[r] ?? 0), 0);
-        if (used + e.demand[r] > cfg.capacity[r] + 1e-9) return `${r}: ${round1(used)} declared + ${e.demand[r]} > ${cfg.capacity[r]}`;
+        if (used + e.demand[r] > cfg.capacity[r] + 1e-9) return `needs ${amount(r, e.demand[r], true)}, ${amount(r, Math.max(0, cfg.capacity[r] - used))} unreserved`;
     }
     const lastStart = Math.max(...run.map(x => x.startedAt));
     const settle = cfg.settleSeconds * 1000 - (now() - lastStart);
-    if (settle > 0) return `settling for ${fmtMin(settle)} after the last start`;
-    if (live.ram < e.demand.ram) return `ram: ${live.ram} GB free, needs ${e.demand.ram}`;
+    if (settle > 0) return `next check in ${fmtMin(settle)}`;
+    const rd = live.readings, busy = (r, idle) => `needs ${amount(r, e.demand[r] / 2, true)} idle, ${amount(r, idle)} idle now`;
+    if (live.ram < e.demand.ram) return `needs ${amount('ram', e.demand.ram, true)} free, ${amount('ram', live.ram)} free now`;
     if (e.demand.cpu > 0) {
-        if (live.cpuIdle == null) return 'reading the cpu load';
-        if (live.cpuIdle < e.demand.cpu / 2) return `cpu: ${live.cpuIdle}% idle, needs ${e.demand.cpu / 2}`;
+        if (live.cpuIdle == null) return 'measuring CPU load';
+        if (live.cpuIdle < e.demand.cpu / 2) return busy('cpu', live.cpuIdle);
     }
-    const rd = live.readings;
-    if (rd && e.demand.gpu > 0 && 100 - rd.gpu < e.demand.gpu / 2) return `gpu: ${round1(100 - rd.gpu)}% idle, needs ${e.demand.gpu / 2}`;
-    if (rd && rd.disk != null && e.demand.disk > 0 && 100 - rd.disk < e.demand.disk / 2) return `disk: ${round1(100 - rd.disk)}% idle, needs ${e.demand.disk / 2}`;
+    if (rd && e.demand.gpu > 0 && 100 - rd.gpu < e.demand.gpu / 2) return busy('gpu', 100 - rd.gpu);
+    if (rd && rd.disk != null && e.demand.disk > 0 && 100 - rd.disk < e.demand.disk / 2) return busy('disk', 100 - rd.disk);
     return null;
 }
 // Why waiting entry `e` doesn't start now (its own fit, or the queue rules), or null if it can.
 function waitReason(e, st, cfg, live) {
     const queue = order(st), idx = queue.indexOf(e);
-    if (running(st).length === 0) return idx === 0 ? null : 'the queue head starts first';
+    if (running(st).length === 0) return idx === 0 ? null : `"${queue[0].label}" is about to start first`;
     const own = blocker(e, st, cfg, live);
     if (own) return own;
     for (const ahead of queue.slice(0, idx)) {
-        if (!blocker(ahead, st, cfg, live)) return `"${ahead.label}" is ahead and fits`;
-        if (ahead.passedOver >= passLimit(ahead, cfg)) return `"${ahead.label}" can't be passed over again`;
+        if (!blocker(ahead, st, cfg, live)) return `"${ahead.label}" is next`;
+        if (ahead.passedOver >= passLimit(ahead, cfg)) return `"${ahead.label}" must start first`;
     }
     return null;
 }
@@ -876,6 +882,107 @@ async function cmdStatus(argv) {
     console.log(`from ${whose}${own.length ? ' (marked >)' : ''}: ${own.map(ownText).join('; ') || 'nothing'}`);
 }
 
+// ---------- live page ----------
+// One shared process serves page.html, and the queue as JSON, to browsers on this machine only. It lives in the state as
+// `page`: its pid, port and code version. It ends once replaced there, or an hour after a page last asked for data.
+const PAGE_FILE = join(dirname(fileURLToPath(import.meta.url)), 'page.html');
+const pageCode = () => [fileURLToPath(import.meta.url), PAGE_FILE].map(f => `${f}@${statSync(f).mtimeMs}`).join('|');
+async function cmdPage() {
+    loadConfig();
+    const code = pageCode(), t0 = now();
+    let dead = null;
+    while (now() - t0 < 30000) {
+        const { pid, port } = await untilSaved(st => {
+            const p = st.page;
+            if (!p || p.code !== code || p.pid === dead || !alive(p.pid)) st.page = { pid: spawnHelper('_page'), code };
+            return st.page;
+        });
+        if (port) {
+            const url = `http://127.0.0.1:${port}/`;
+            // A pid can be reused, so the process itself has to answer.
+            const answer = await fetch(`${url}pid`, { signal: AbortSignal.timeout(5000) }).then(r => r.text()).catch(() => null);
+            if (answer === String(pid)) {
+                const st = readState();
+                console.log(url);
+                console.log(`${running(st).length} running, ${order(st).length} waiting`);
+                return;
+            }
+            dead = pid;
+        }
+        await sleep(200);
+    }
+    die('the page did not start', 1);
+}
+async function pageServer() {
+    const html = readFileSync(PAGE_FILE), meter = new CpuMeter(), recent = { size: -1, rows: [] };
+    let idle = 0, port = null;
+    const server = createServer((req, res) => {
+        const send = (status, type, body) => {
+            res.writeHead(status, {
+                'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+                'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:",
+            });
+            res.end(body);
+        };
+        // Only these host names, so a web site that points its own name at this machine can't read the queue.
+        if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(req.headers.host)) return send(403, 'text/plain', 'forbidden');
+        if (req.method !== 'GET') return send(405, 'text/plain', 'only GET');
+        if (req.url === '/pid') return send(200, 'text/plain', String(process.pid));
+        if (req.url !== '/' && req.url !== '/data') return send(404, 'text/plain', 'not found');
+        idle = 0;
+        if (req.url === '/') return send(200, 'text/html', html);
+        try { send(200, 'application/json', JSON.stringify(pageData(meter, recent))); }
+        catch (e) { send(503, 'text/plain', e.message); }
+    });
+    const listen = p => new Promise((ok, fail) => {
+        server.once('error', fail);
+        server.listen(p, '127.0.0.1', () => { server.off('error', fail); ok(server.address().port); });
+    });
+    // The same port each time keeps an open page and a bookmark working; a server being replaced frees it within a tick or two.
+    for (const t0 = now(); !port;) {
+        try { port = await listen(PAGE_PORT); }
+        catch (e) { if (e.code === 'EADDRINUSE' && now() - t0 < 5000) await sleep(300); else port = await listen(0); }
+    }
+    await untilSaved(st => { if (st.page?.pid === process.pid) st.page.port = port; });
+    for (;;) {
+        await sleep(TICK_MS);
+        meter.tick();
+        const st = skipBusy(readState);
+        if (st && st.page?.pid !== process.pid) process.exit(0);
+        // Counted in ticks, so time asleep doesn't end it.
+        if ((idle += TICK_MS) > PAGE_IDLE_MS) skipBusy(() => { withState(s => { if (s.page?.pid === process.pid) delete s.page; }); process.exit(0); });
+    }
+}
+// What the page shows; no commands or session ids.
+function pageData(meter, recent) {
+    const cfg = loadConfig(), st = readState(), fc = forecast(st, cfg), queue = order(st), rd = freshReadings(st);
+    const cpuIdle = meter.idle(), ram = freeRamGB(), totalRam = round1(totalmem() / 2 ** 30), live = { ram, cpuIdle, readings: rd };
+    const inUse = { cpu: cpuIdle == null ? null : round1(100 - cpuIdle), ram: round1(totalRam - ram), gpu: rd?.gpu ?? null, disk: rd?.disk ?? null };
+    const size = statSync(HISTORY, { throwIfNoEntry: false })?.size ?? 0;
+    if (size !== recent.size) {
+        recent.rows = readHistory().slice(-PAGE_RECENT).reverse().map(h => ({
+            at: Date.parse(h.at), label: h.label, minutes: h.minutes, est: h.est ?? null, waited: h.waited, exit: h.exit,
+            stopped: h.exit === EXIT_STOPPED, folder: [basename(h.project), h.dir].filter(Boolean).join('/'),
+        }));
+        recent.size = size;
+    }
+    return {
+        now: now(), awake: awakeText(st, cfg), recent: recent.rows,
+        load: RES.map(r => ({
+            name: r, capacity: cfg.capacity[r], declared: round1(running(st).reduce((s, e) => s + (e.demand[r] ?? 0), 0)),
+            inUse: inUse[r], total: r === 'ram' ? totalRam : 100,
+        })),
+        entries: [...running(st), ...queue].map(e => {
+            const f = fc.get(e.id), run = e.state === 'running';
+            return {
+                id: e.id, label: e.label, running: run, type: typeText(e), demand: demandText(e.demand), folder: basename(e.cwd),
+                elapsed: elapsed(e), est: e.est ?? null, start: f.at, startUnknown: f.unknown, end: f.end, endUnknown: f.endUnknown,
+                ...(run ? { stops: e.timeout ? stopsAt(e) : null } : { position: queue.indexOf(e) + 1, why: waitReason(e, st, cfg, live), passed: passedText(e, cfg) }),
+            };
+        }),
+    };
+}
+
 function cmdHistory(argv) {
     const { opts, pos } = parseArgs(argv, ['all']);
     const limit = Number(opts.limit ?? 10);
@@ -911,10 +1018,12 @@ try {
     if (cmd === 'run') await cmdRun(args);
     else if (cmd === 'set') cmdSet(args);
     else if (cmd === 'status') await cmdStatus(args);
+    else if (cmd === 'page') await cmdPage();
     else if (cmd === 'history') cmdHistory(args);
     else if (cmd === 'config') cmdConfig(args);
     else if (cmd === '_sample') await sampler();
     else if (cmd === '_awake') await keeper();
+    else if (cmd === '_page') await pageServer();
     else if (cmd === '_host') hostParent(args);
-    else die('usage: loadgate.mjs run|set|status|history|config (see the header of this file)');
+    else die('usage: loadgate.mjs run|set|status|page|history|config (see the header of this file)');
 } catch (e) { die(e instanceof Busy ? e.message : e.stack ?? String(e), 1); }

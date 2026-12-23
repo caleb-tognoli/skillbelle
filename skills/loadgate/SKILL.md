@@ -46,7 +46,7 @@ While anything gated runs or waits, and for a minute after, loadgate keeps a mac
 
 ## The queue
 
-When the user invokes this skill without arguments or asks about the queue, run `status --md <scratch directory>/loadgate-status.md` (the system temp directory if you have none) and reply with a link to the file and the printed summary; don't retype the table. Otherwise run `status --mine` only before you report a wait, not in a loop. `>` marks this session's requests; `+` after a time means it may be later.
+When the user invokes this skill without arguments or asks about the queue, run `page` and reply with the printed link and summary. It's a live page of the queue, for browsers on this machine only; its server ends by itself an hour after the page was last open. If the user's browser is on another machine, run `status --md <scratch directory>/loadgate-status.md` (the system temp directory if you have none) and link that file instead. Otherwise run `status --mine` only before you report a wait, not in a loop. `>` marks this session's requests; `+` after a time means it may be later.
 
 `set <id>... --priority <n> --pass-overs <n>|null` re-ranks this session's waiting requests (ids are in `status`); `--timeout <min>` moves the stop limit, also of a running one. Add `--any` for another session's only when the user asks.
 

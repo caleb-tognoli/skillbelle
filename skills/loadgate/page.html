@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loadgate</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cg fill='%23257de0'%3E%3Crect x='1' y='2' width='9' height='3' rx='1'/%3E%3Crect x='4' y='7' width='9' height='3' rx='1'/%3E%3Crect x='8' y='12' width='7' height='3' rx='1'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+:root {
+    color-scheme: light dark;
+    --page: #f6f6f6; --surface: #fff; --line: #e4e4e4; --track: #ececec;
+    --text: #191919; --muted: #666;
+    --run: #257de0; --rest: #b6d5f8; --wait: #84b9f3; --live: #00b894;
+    --good: #0aac23; --critical: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --page: #111; --surface: #191919; --line: #303030; --track: #2b2b2b;
+        --text: #efefef; --muted: #9c9c9c;
+        --run: #338ced; --rest: #0e3d7e; --wait: #1757ac; --live: #00a888;
+    }
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 20px; background: var(--page); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+main { max-width: 1400px; margin: auto; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 16px; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 8px; }
+.muted, small { color: var(--muted); }
+small { font-size: 12px; }
+#link { margin-left: auto; }
+#link.lost { color: var(--text); font-weight: 600; }
+section { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; }
+#load { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px 28px; }
+.meter { display: flex; justify-content: space-between; font-size: 12px; margin-top: 6px; }
+.track { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; margin-top: 2px; }
+.track i { display: block; height: 100%; border-radius: 3px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 500; font-size: 12px; color: var(--muted); padding: 0 12px 6px 0; }
+td { border-top: 1px solid var(--line); padding: 7px 12px 7px 0; vertical-align: top; overflow-wrap: anywhere; }
+td small { display: block; }
+.nowrap { white-space: nowrap; }
+#queue table { table-layout: fixed; }
+.c-pos { width: 34px; } .c-time { width: 150px; } .c-why { width: 20%; } .c-line { width: 34%; }
+.running .label { font-weight: 600; }
+.over { color: var(--text); font-weight: 600; }
+.icon-bad { color: var(--critical); } .icon-good { color: var(--good); }
+.axis { position: relative; height: 16px; }
+.axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+td.c-line { position: relative; }
+.lane { position: absolute; inset: 0 12px 0 0; }
+.lane .tick { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.lane .bar { position: absolute; top: calc(50% - 6px); height: 12px; min-width: 4px; border-radius: 4px; background: var(--wait); overflow: hidden; }
+.running .bar { background: var(--rest); }
+.bar i { display: block; height: 100%; background: var(--run); }
+@media (max-width: 900px) {
+    body { padding: 12px; }
+    .c-line { display: none; } .c-time { width: 120px; } .c-why { width: 28%; }
+}
+@media (max-width: 560px) {
+    .c-why, .c-opt { display: none; }
+}
+</style>
+</head>
+<body>
+<main>
+    <header>
+        <h1>Loadgate</h1>
+        <span id="summary">Loading…</span>
+        <span id="awake" class="muted"></span>
+        <span id="link" class="muted" role="status"></span>
+    </header>
+    <section id="load" aria-label="Machine load"></section>
+    <section id="queue"></section>
+    <section id="recent"></section>
+</main>
+<script>
+const POLL_MS = 2000;
+const $ = id => document.getElementById(id);
+// Text always goes in as text nodes: labels come from any session's command line.
+function h(tag, attrs, ...children) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs ?? {})) if (v != null) el.setAttribute(k, v);
+    el.append(...children.flat().filter(c => c != null && c !== ''));
+    return el;
+}
+// Styles go through the CSSOM.
+const styled = (el, style) => { Object.assign(el.style, style); return el; };
+// Makes `old` look like `next` but keeps its nodes, so tooltips and selected text survive an update.
+function patch(old, next) {
+    for (const { name } of [...old.attributes]) if (!next.hasAttribute(name)) old.removeAttribute(name);
+    for (const { name, value } of [...next.attributes]) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+    const a = [...old.childNodes], b = [...next.childNodes];
+    b.forEach((n, i) => {
+        const o = a[i];
+        if (!o) old.append(n);
+        else if (o.nodeName !== n.nodeName) o.replaceWith(n);
+        else if (n.nodeType === Node.TEXT_NODE) { if (o.data !== n.data) o.data = n.data; }
+        else patch(o, n);
+    });
+    a.slice(b.length).forEach(o => o.remove());
+}
+const show = (id, ...children) => { const next = $(id).cloneNode(false); next.append(...children); patch($(id), next); };
+
+const span = ms => {
+    const s = Math.max(0, Math.round(ms / 1000)), m = Math.round(s / 60);
+    return s < 60 ? `${s}s` : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`;
+};
+const clock = ms => {
+    const d = new Date(ms), p = n => String(n).padStart(2, '0');
+    const day = d.toDateString() === new Date().toDateString() ? '' : `${d.toLocaleDateString('en', { weekday: 'short' })} `;
+    return `${day}${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const pct = (v, max) => `${Math.min(100, Math.max(0, 100 * v / (max || 1)))}%`;
+
+function meter(name, value, max, unit, color) {
+    return [
+        h('div', { class: 'meter' }, h('span', { class: 'muted' }, name), h('span', {}, value == null ? 'no reading' : `${value} of ${max}${unit}`)),
+        h('div', { class: 'track' }, styled(h('i'), { width: pct(value ?? 0, max), background: color })),
+    ];
+}
+function renderLoad(d) {
+    show('load', ...d.load.map(r => {
+        const unit = r.name === 'ram' ? ' GB' : '%';
+        return h('div', {}, h('h2', {}, r.name === 'disk' ? 'Disk' : r.name.toUpperCase()),
+            meter('Declared by running work', r.declared, r.capacity, unit, 'var(--run)'),
+            meter('In use now', r.inUse, r.total, unit, 'var(--live)'));
+    }));
+}
+
+// A round step that gives at most six ticks.
+function ticks(from, to) {
+    const steps = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440].map(m => m * 60000);
+    const step = steps.find(s => (to - from) / s <= 6) ?? Math.ceil((to - from) / 6 / steps.at(-1)) * steps.at(-1);
+    const zone = new Date(from).getTimezoneOffset() * 60000, out = [];
+    for (let t = Math.ceil((from - zone) / step) * step + zone; t < to; t += step) out.push(t);
+    return out;
+}
+function renderQueue(d) {
+    if (!d.entries.length) { show('queue', h('h2', {}, 'Queue'), h('div', { class: 'muted' }, 'Nothing gated is running or waiting.')); return; }
+    const from = Math.min(d.now, ...d.entries.filter(e => e.running).map(e => e.start));
+    const to = Math.max(from + 10 * 60000, ...d.entries.map(e => e.end));
+    const x = t => pct(t - from, to - from), marks = ticks(from, to);
+    const row = e => {
+        const over = e.running && e.est != null ? e.elapsed - e.est * 60000 : 0;
+        const done = e.running && e.est == null ? 'end unknown' : `done ~${clock(e.end)}${e.endUnknown ? '+' : ''}`;
+        const times = e.running
+            ? [`${span(e.elapsed)} of ${e.est == null ? 'unknown' : `~${e.est}m`}`, over > 0 ? h('small', { class: 'over' }, h('span', { class: 'icon-bad' }, '⚠ '), `${span(over)} over its estimate`) : h('small', {}, done)]
+            : [`starts ~${clock(e.start)}${e.startUnknown ? '+' : ''}`, h('small', {}, `in ${span(e.start - d.now)}, ${done}`)];
+        const tip = [e.label, `${e.running ? 'Started' : 'Starts about'} ${clock(e.start)}, ${done}`, `Estimate: ${e.est == null ? 'none' : `${e.est}m`}`, `Demand: ${e.demand}`, `Id: ${e.id}`].join('\n');
+        const bar = styled(h('div', { class: 'bar', title: tip }, e.running ? styled(h('i'), { width: pct(d.now - e.start, e.end - e.start) }) : null), { left: x(e.start), width: pct(e.end - e.start, to - from) });
+        const why = e.running ? [h('span', {}, 'Running'), e.stops ? h('small', {}, `stopped at ${clock(e.stops)} if still going`) : null]
+            : [e.why ?? 'about to start', h('small', {}, `waited ${span(e.elapsed)}, ${e.passed}`)];
+        return h('tr', { class: e.running ? 'running' : 'waiting' },
+            h('td', {}, e.running ? '▶' : String(e.position)),
+            h('td', {}, h('span', { class: 'label' }, e.label), h('small', {}, `${e.folder} · ${e.type}`)),
+            h('td', { class: 'c-line' }, h('div', { class: 'lane' }, marks.map(t => styled(h('div', { class: 'tick' }), { left: x(t) })), bar)),
+            h('td', {}, times),
+            h('td', { class: 'c-why' }, why));
+    };
+    show('queue', h('h2', {}, 'Queue'), h('table', {},
+        h('thead', {}, h('tr', {}, h('th', { class: 'c-pos' }, '#'), h('th', {}, 'Request'),
+            h('th', { class: 'c-line' }, h('div', { class: 'axis' }, marks.map(t => styled(h('span', {}, clock(t)), { left: x(t) })))),
+            h('th', { class: 'c-time' }, 'Time'), h('th', { class: 'c-why' }, 'Status'))),
+        h('tbody', {}, d.entries.map(row))));
+}
+function renderRecent(d) {
+    const row = r => h('tr', {},
+        h('td', { class: 'nowrap' }, clock(r.at)),
+        h('td', {}, r.label, h('small', {}, r.folder)),
+        h('td', { class: 'nowrap' }, `${r.minutes}m`, r.est == null ? null : h('small', {}, `estimated ${r.est}m`)),
+        h('td', { class: 'nowrap c-opt' }, `${r.waited}m`),
+        h('td', { class: 'nowrap' }, r.exit === 0 ? [h('span', { class: 'icon-good' }, '✓ '), 'ok'] : [h('span', { class: 'icon-bad' }, '✕ '), r.stopped ? 'stopped, too long' : `exit ${r.exit}`]));
+    show('recent', h('h2', {}, 'Finished lately'), d.recent.length
+        ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Ended'), h('th', {}, 'Request'), h('th', {}, 'Took'), h('th', { class: 'c-opt' }, 'Waited'), h('th', {}, 'Result'))), h('tbody', {}, d.recent.map(row)))
+        : h('div', { class: 'muted' }, 'No finished runs yet.'));
+}
+
+let lastOk = null, timer = null, busy = false;
+async function poll() {
+    if (busy) return;
+    busy = true;
+    clearTimeout(timer);
+    try {
+        const res = await fetch('/data', { signal: AbortSignal.timeout(10000) });
+        if (!res.ok) throw new Error(await res.text());
+        const d = await res.json(), run = d.entries.filter(e => e.running).length, wait = d.entries.length - run;
+        $('summary').textContent = `${run} running, ${wait} waiting`;
+        document.title = `${run} running, ${wait} waiting - Loadgate`;
+        $('awake').textContent = `Machine ${d.awake}`;
+        renderLoad(d); renderQueue(d); renderRecent(d);
+        lastOk = Date.now();
+        $('link').className = 'muted';
+        $('link').textContent = `Live, updated ${new Date().toLocaleTimeString('en-GB')}`;
+    } catch {
+        // One missed update is normal while the state file is busy.
+        if (Date.now() - (lastOk ?? 0) > 10000) {
+            $('link').className = 'lost';
+            $('link').textContent = `⚠ Not updating${lastOk ? ` since ${clock(lastOk)}` : ''}. Run "loadgate.mjs page" to start it again; this page then reconnects.`;
+            document.title = 'Not updating - Loadgate';
+        }
+    }
+    busy = false;
+    timer = setTimeout(poll, POLL_MS);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+poll();
+</script>
+</body>
+</html>

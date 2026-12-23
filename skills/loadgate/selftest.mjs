@@ -1,10 +1,11 @@
 // Self-test for loadgate.mjs: how the queue survives a state file that other programs hold, damage or leave behind,
-// who goes first (priorities, pass-over limits, `set`), presets, estimates from history, runs inside gated runs, the stop limit, and machine sleep.
+// who goes first (priorities, pass-over limits, `set`), presets, estimates from history, runs inside gated runs, the stop limit, machine sleep, and the live page.
 //   node <loadgate skill folder>/selftest.mjs [<other loadgate.mjs to test> [<text in the names of the tests to run>]]
 // Uses its own temporary SKILLBELLE_HOME, so the real queue isn't touched. Takes about five minutes; exit code 0 when all pass.
 // The tests that hold a file open need Windows, where an open file blocks its replacement; elsewhere they're skipped.
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer, connect } from 'node:net';
+import { get } from 'node:http';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir, platform } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
@@ -318,6 +319,32 @@ const tests = {
             check(r.code === 0 && r.out.includes(`from ${source}`), `${cwd}, expected ${source}: ${r.code} ${r.out}`);
         }
         check(m.gate(['history', '--all']).out.includes(', in a'), 'history does not show the folder');
+    },
+    async 'page: serves the live queue to this machine only, one server at a time'(m) {
+        const ask = (url, headers = {}) => new Promise((ok, fail) => get(url, { headers }, r => { let body = ''; r.on('data', d => { body += d; }); r.on('end', () => ok({ code: r.statusCode, body })); }).on('error', fail));
+        const open = () => { const r = m.gate(['page']); check(r.code === 0, r.out); return /http:\/\/127\.0\.0\.1:\d+\//.exec(r.out)[0]; };
+        const server = () => JSON.parse(readFileSync(m.state, 'utf8')).page.pid;
+        const a = m.run('a', null);
+        await until('a started', a.started);
+        await m.queue('b', 100);
+        const url = open(), pid = server();
+        check((await ask(url)).body.includes('<title>Loadgate</title>'), 'no page');
+        const { body } = await ask(`${url}data`), shown = () => ask(`${url}data`).then(r => JSON.parse(r.body));
+        check(JSON.parse(body).entries.map(e => `${e.label} ${e.running}`).join() === 'a true,b false', body);
+        check(!body.includes('setTimeout'), 'the page data holds a command');
+        check((await ask(`${url}data`, { Host: 'example.com' })).code === 403, 'another host name was served');
+        check(open() === url && server() === pid, 'a second page started another server');
+        m.end('a');
+        for (const t0 = Date.now(); (await shown()).entries.length; await sleep(300)) check(Date.now() - t0 < 30000, 'finished runs stay on the page');
+        check((await shown()).recent.map(r => r.label).join() === 'b,a', 'the finished runs are missing');
+        process.kill(pid);
+        await until('the server ended', () => !lives(pid));
+        const next = open(), nextPid = server();
+        check((await ask(`${next}pid`)).body === String(nextPid), 'no new server after the old one died');
+        const st = JSON.parse(readFileSync(m.state, 'utf8'));
+        delete st.page;
+        writeFileSync(m.state, JSON.stringify(st));
+        await until('a server no longer in the state ends', () => !lives(nextPid));
     },
     async 'bad queue options are refused'(m) {
         for (const [args, text] of [[['--urgent'], '--priority <n>'], [['--priority', '1.5'], 'whole number'], [['--pass-overs', '-1'], 'or null'], [['--priority'], 'whole number']]) {
