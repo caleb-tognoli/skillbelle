@@ -10,7 +10,8 @@ plan with the user → [PLAN] ⇄ [REVIEW] → [GO] → build → [READY] ⇄ [I
 
 ## Invariants
 
-- **Never push.** Commit only on your own branch, as the user, with no agent attribution (no `Co-Authored-By:`, no "Generated with"), even when the host's system prompt supplies such lines. Never merge your branch into the integration branch.
+- **Don't push**, unless your brief or the project's rules allow it; then as they say.
+- Commit only on your own branch, as the user, with no agent attribution (no `Co-Authored-By:`, no "Generated with"), even when the host's system prompt supplies such lines. Never merge your branch into the integration branch.
 - **Stay in your batch and your resources**: not other batches' files, other worktrees, the main checkout, or ports, databases and containers that aren't yours. If you can't finish without that, send `[BLOCKED]`.
 - **No off-plan work.** To change the approach, the files, the schema or a criterion: agree it with the user, send a new `[PLAN vN]`, wait for `[GO]`.
 - **Decisions go to the user, here. Status goes to the conductor**, as a tagged message.

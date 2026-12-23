@@ -21,7 +21,7 @@ plan batches → user OK → start workers
 
 ## Invariants
 
-- **Never push**: no PRs or remote branches, from you or any worker.
+- **Don't push** or open PRs, you or any worker, unless the project's rules or the user allow it; then follow what they say about branches, pipelines and tests, and put it in the briefs.
 - **No merge without the user's OK** for that exact sha. Once they've approved, merging is up to you.
 - **Workers are sessions, not sub-agents**: each has its own context, worktree and branch, and the user can talk to it directly. Never do a worker's planning or implementation, and don't relay comments through the user. If you can't start or message sessions, write the briefs and messages out for the user to paste, and say so once.
 - **Don't poll.** After messaging a worker or starting sessions, stop; you're resumed when someone replies.
