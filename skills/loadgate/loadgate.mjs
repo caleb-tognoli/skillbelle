@@ -428,21 +428,22 @@ function awakeText(st, cfg) {
 // An amount of a resource as text; `named` adds its name.
 const amount = (r, n, named) => `${round1(n)}${r === 'ram' ? ' GB' : '%'}${named ? ` ${r === 'disk' ? 'disk' : r.toUpperCase()}` : ''}`;
 // Why `e` can't join the running work now, or null if it can. `live` holds the current readings.
-// "Unreserved" is what running work has not declared; "idle now" and "free now" are measured.
-function blocker(e, st, cfg, live) {
+// "Unreserved" is what running work has not declared; "idle now" and "free now" are measured. `brief` leaves these out.
+function blocker(e, st, cfg, live, brief) {
+    const needs = (need, have) => `needs ${need}${brief ? '' : `, ${have}`}`;
     const run = running(st);
     if (run.length === 0) return null;
     if (run.some(r => r.demand.exclusive)) return 'an exclusive run is in progress';
     if (e.demand.exclusive) return 'exclusive, waits for running work';
     for (const r of RES) {
         const used = run.reduce((s, x) => s + (x.demand[r] ?? 0), 0);
-        if (used + e.demand[r] > cfg.capacity[r] + 1e-9) return `needs ${amount(r, e.demand[r], true)}, ${amount(r, Math.max(0, cfg.capacity[r] - used))} unreserved`;
+        if (used + e.demand[r] > cfg.capacity[r] + 1e-9) return needs(amount(r, e.demand[r], true), `${amount(r, Math.max(0, cfg.capacity[r] - used))} unreserved`);
     }
     const lastStart = Math.max(...run.map(x => x.startedAt));
     const settle = cfg.settleSeconds * 1000 - (now() - lastStart);
     if (settle > 0) return `next check in ${fmtMin(settle)}`;
-    const rd = live.readings, busy = (r, idle) => `needs ${amount(r, e.demand[r] / 2, true)} idle, ${amount(r, idle)} idle now`;
-    if (live.ram < e.demand.ram) return `needs ${amount('ram', e.demand.ram, true)} free, ${amount('ram', live.ram)} free now`;
+    const rd = live.readings, busy = (r, idle) => needs(`${amount(r, e.demand[r] / 2, true)} idle`, `${amount(r, idle)} idle now`);
+    if (live.ram < e.demand.ram) return needs(`${amount('ram', e.demand.ram, true)} free`, `${amount('ram', live.ram)} free now`);
     if (e.demand.cpu > 0) {
         if (live.cpuIdle == null) return 'measuring CPU load';
         if (live.cpuIdle < e.demand.cpu / 2) return busy('cpu', live.cpuIdle);
@@ -452,10 +453,10 @@ function blocker(e, st, cfg, live) {
     return null;
 }
 // Why waiting entry `e` doesn't start now (its own fit, or the queue rules), or null if it can.
-function waitReason(e, st, cfg, live) {
+function waitReason(e, st, cfg, live, brief) {
     const queue = order(st), idx = queue.indexOf(e);
     if (running(st).length === 0) return idx === 0 ? null : `"${queue[0].label}" is about to start first`;
-    const own = blocker(e, st, cfg, live);
+    const own = blocker(e, st, cfg, live, brief);
     if (own) return own;
     for (const ahead of queue.slice(0, idx)) {
         if (!blocker(ahead, st, cfg, live)) return `"${ahead.label}" is next`;
@@ -981,7 +982,7 @@ function pageData(meter, recent) {
             return {
                 id: e.id, label: e.label, running: run, type: typeText(e), demand: demandText(e.demand), folder: basename(e.cwd),
                 elapsed: elapsed(e), est: e.est ?? null, start: f.at, startUnknown: f.unknown, end: f.end, endUnknown: f.endUnknown,
-                ...(run ? { stops: e.timeout ? stopsAt(e) : null } : { position: queue.indexOf(e) + 1, why: waitReason(e, st, cfg, live), passed: passedText(e, cfg) }),
+                ...(run ? { stops: e.timeout ? stopsAt(e) : null } : { position: queue.indexOf(e) + 1, why: waitReason(e, st, cfg, live, true), passed: passedText(e, cfg) }),
             };
         }),
     };

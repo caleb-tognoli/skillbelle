@@ -340,6 +340,7 @@ const tests = {
         const { body } = await ask(`${url}data`), shown = () => ask(`${url}data`).then(r => JSON.parse(r.body));
         check(JSON.parse(body).entries.map(e => `${e.label} ${e.running}`).join() === 'a true,b false', body);
         check(!body.includes('setTimeout'), 'the page data holds a command');
+        check(JSON.parse(body).entries[1].why === 'needs 90% CPU' && m.gate(['status']).out.includes('needs 90% CPU, 10% unreserved'), `wait reasons: ${body}`);
         check((await ask(`${url}data`, { Host: 'example.com' })).code === 403, 'another host name was served');
         check(open() === url && server() === pid, 'a second page started another server');
         m.end('a');
