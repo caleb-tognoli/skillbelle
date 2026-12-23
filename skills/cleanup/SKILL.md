@@ -10,7 +10,7 @@ After this, nothing the session created is left except what the user wants to ke
 
 Options:
 - `--force`: don't ask about uncommitted changes or unlanded commits; discard them.
-- `--from-parent`: the session that started this one asked. Loose ends and doubts go to it instead of the user, and so does your report.
+- `--from-parent`: the session that started this one asked. Loose ends and doubts go to it instead of the user, and so does your closing line.
 
 ## Ground rules
 
@@ -30,12 +30,12 @@ It reports the worktree, the branch and where it landed (however it was merged),
 
 Now ask yourself: **is there still something to do in this session?** Deferred work ("later", "follow-up", a plan step never done), missed fixes (a bug you noticed, a review finding, a failing or skipped test, a `TODO` you added), promises to the user, a project rule that belongs in the repository (section 3) and isn't there. Skip what's tracked elsewhere. For each:
 
-- **Later**, when the user said so, or it's new scope, sizable or unrelated: file it on the backlog with `board.mjs add` (the `backlog` skill's `format.md`), `scope: cleanup`, `priority: normal` (`low` for a nice-to-have, `high` when the user asked for it this session), with a note saying why it was deferred. The file must stand on its own. If a close item exists, add to that one. Without a board, don't create one: list it in the report.
+- **Later**, when the user said so, or it's new scope, sizable or unrelated: file it on the backlog with `board.mjs add` (the `backlog` skill's `format.md`), `scope: cleanup`, `priority: normal` (`low` for a nice-to-have, `high` when the user asked for it this session), with a note saying why it was deferred. The file must stand on its own. If a close item exists, add to that one. Without a board, don't create one: name it when you close.
 - **Now**, when leaving it would break or degrade what was delivered, the user asked for it as part of this work, or it's a missing project rule or a small fix to this session's own change: don't fix it silently or drop it silently. Put them all in one message, each with what it is and what you propose, to the user (or to the parent as `[BLOCKED]`), and wait. Then fix it here and land it like the rest, file it (`critical` if it breaks behaviour or risks data or security, else `high`), or drop it.
 
 ## 2. Sub-sessions
 
-Only if this session started other sessions. Skip ones that were handed over to the user or are already archived; list remote ones that can't report back in your report. Stop each remaining child if it's busy, and send it: `Run the cleanup skill now with "--from-parent"<, "--force">. Clean up everything you and your own sub-sessions created, send me a short report of what you removed and skipped, then archive yourself.` Carry on meanwhile; don't poll.
+Only if this session started other sessions. Skip ones that were handed over to the user or are already archived; name remote ones that can't report back when you close. Stop each remaining child if it's busy, and send it: `Run the cleanup skill now with "--from-parent"<, "--force">. Clean up everything you and your own sub-sessions created, send me your closing line, then archive yourself.` Carry on meanwhile; don't poll.
 
 ## 3. Save what the session learned
 
@@ -69,8 +69,8 @@ node "<skill>/cleanup.mjs" finish [--kill <pid>,…] [--delete <path>]… [--top
 - `--keep-branch` / `--keep-worktree`: for ones that aren't yours (you were started inside another session's worktree, or the user made the branch). `--delete-remote`: the remote branch too, if this session created it and it landed.
 - `stop: …`: uncommitted or unlanded work is left. Ask once (discard, land or push first, or keep the branch), quoting the output. Pass `--force` only on a yes or when you were given it.
 
-## 5. Report and archive
+## 5. Close and archive
 
-Report briefly, **before** archiving: loose ends (fixed, filed as #N, dropped, or none), backlog items and memory updated, what was removed, the new screenshots path, what was kept or skipped and why, the children's reports folded in, and anything left for the user. With `--from-parent`, also send it to the parent with your messaging tool (a `conduct` worker tags it `[CLEANED]`).
+**Before** archiving, close with one line: that cleanup is done and where the work landed. Add only what a later reader needs and can't easily find: what was kept or skipped and why (the children's too), items filed (#N), project rules written (their file), anything left for the user. Leave out what was removed and what went as expected. With `--from-parent`, also send it to the parent with your messaging tool (a `conduct` worker tags it `[CLEANED]`).
 
 Then archive this session (reason: "cleanup complete"). If that's refused, say why and what to do.
