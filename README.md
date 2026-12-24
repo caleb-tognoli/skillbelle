@@ -8,6 +8,7 @@ Personal [Agent Skills](https://agentskills.io/specification) that work with any
 | [`conduct`](skills/conduct/SKILL.md) | Runs an implementation plan as a conductor: batches → one worker session per batch (own worktree and branch) → plan review → verify → user review → local merge → cleanup. | git, plus an agent that can start separate sessions and message them (otherwise you relay by hand) |
 | [`cleanup`](skills/cleanup/SKILL.md) | Makes a session settle loose ends (do now, or defer to the backlog), stop its processes, delete its probe files, test DBs, temporary artifacts, worktree and branch (after checking the work landed), move its screenshots folder into `_done/`, update the backlog items it worked on and the project memory (only personal preferences and temporary notes if the project keeps its knowledge in the repository), then archive itself. | git 2.38+, Node.js 18+, PowerShell for `remove-after-exit.ps1` (Windows only); `gh` to see pull requests |
 | [`grilling`](skills/grilling/SKILL.md) | Interviews you one question at a time about a plan or design, walking its decision tree, then critiques the answers together until you agree. Other skills run it whenever they need your decisions. | Nothing (uses the agent's multiple-choice question tool if it has one) |
+| [`auto-grilling`](skills/auto-grilling/SKILL.md) | A `grilling` where a helper agent answers in your place, without seeing the recommendations, so a disagreement means something. You still get the questions where the two can't agree, that are costly to undo, or that only you can settle; `--full` asks you nothing. It ends with a plan to approve, the calls you might refuse at the top. Existing features are questioned, not protected. Runs only when you name it. | An agent that can start helper agents and keep talking to them; the `grilling` skill |
 | [`backlog`](skills/backlog/SKILL.md) | Keeps a project backlog on a board in `~/skillbelle/backlog/<project>/`: one markdown file per item, with its full context, in a folder per status (`1-new` … `5-rejected`). Monorepos get split into areas automatically (a folder per area, each with its own status folders), so brainstorms stay deep and the board stays light. `backlog` shows it, `backlog <area>` shows one area, `backlog ideas [area|all]` brainstorms a short draft of new items sorted into Quick wins → Moonshots (with no area on a monorepo it proposes the stalest areas and fans out over the ones you pick), then walks you through it one idea at a time (approve, reject or discuss) and files only what you approve, `backlog add <text>` files one, `show`/`move`/`start`/`done`/`reject`/`reopen`/`prio`/`merge`/`split` manage them, each item carries a priority (`critical`, `high` for what you add, `normal` for brainstorms and cleanup, `low`), `backlog pick` chooses what to build next by priority, then impact, with related items riding along, around what other sessions are already building, marking each item in progress as soon as you keep it so a second pick can't take it while you plan, and `backlog plan` chooses what most needs defining and works out its features and scope with you, merging and splitting items on the way, without building. A script (`board.mjs`) does all reading and writing of the board, so big boards stay cheap to show and pick from. | Node.js 18+ |
 | [`gitsync`](skills/gitsync/SKILL.md) | Brings the base branch into your branch ("pull from main") with plain git and any remote: picks the newest copy, merges, resolves conflicts by keeping both sides' intent, regenerates generated files, rebuilds and re-tests, commits as you, never pushes, and reports what came in. | git, Node.js 18+ |
 | [`gitmerge`](skills/gitmerge/SKILL.md) | Lands your branch on the local base: `gitsync` first, then squash, rebase or merge, picked after the sync from the project's conventions, the base's history, your branch's commits and how the sync went, or asked when unclear (`--squash`/`--rebase`/`--merge` force one, `--confirm-message` shows the commit message first). If the project keeps its knowledge for agents in the repository, the rules the session learned are written there and land with the work. Checks the base ends up with exactly the tested tree, never pushes, never cleans up. | git, Node.js 18+ |
@@ -20,7 +21,8 @@ The skills work together, so install them as a set:
 - `backlog` feeds `conduct`: pick backlog numbers to build, or let `backlog pick [levels]` choose some, grill you on them, then build them inline or hand them to `conduct`, whichever you choose, and the run keeps their statuses current (in progress → done with the merge commit).
 - `cleanup` files deferred work on the backlog (if the project already has one; only your own `backlog ideas` or `backlog add` creates a board), so `backlog pick` can find it later, and moves the items its session worked on to their new status.
 - `gitmerge` is `gitsync` plus landing the branch on the base; `mergeclean` is `gitmerge` plus `cleanup`, run only when the landing worked.
-- `grilling`, `backlog`, `gitsync`, `gitmerge` and `loadgate` also work on their own.
+- Every skill that needs your decisions runs `grilling`. To have one use `auto-grilling`, say so when you start it ("backlog pick, with auto-grilling"); it covers that session only, so ask for it in `conduct`'s workers if you want it there too.
+- `grilling`, `auto-grilling`, `backlog`, `gitsync`, `gitmerge` and `loadgate` also work on their own.
 
 ### Use loadgate everywhere
 
@@ -70,7 +72,7 @@ To set it up the same way on every machine, put this in `~/.claude/settings.json
 ```
 
 Notes:
-- Skills show up as `/skillbelle:screenshots`, `/skillbelle:conduct`, `/skillbelle:cleanup`, `/skillbelle:grilling`, `/skillbelle:backlog`, `/skillbelle:gitsync`, `/skillbelle:gitmerge`, `/skillbelle:mergeclean`, `/skillbelle:loadgate`; the bare names also work when nothing else uses them.
+- Skills show up as `/skillbelle:screenshots`, `/skillbelle:conduct`, `/skillbelle:cleanup`, `/skillbelle:grilling`, `/skillbelle:auto-grilling`, `/skillbelle:backlog`, `/skillbelle:gitsync`, `/skillbelle:gitmerge`, `/skillbelle:mergeclean`, `/skillbelle:loadgate`; the bare names also work when nothing else uses them.
 - If you had these skills in `~/.claude/skills/`, delete those copies so they don't load twice.
 - **Private repo:** background updates use your machine's git credentials non-interactively. A `GITHUB_TOKEN`/`GH_TOKEN` variable alone isn't enough: run `gh auth login` then `gh auth setup-git`, or have an SSH key loaded in ssh-agent. Without a GitHub SSH key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1`.
 
@@ -125,7 +127,7 @@ Cursor's GitHub import needs a `.cursor-plugin/` manifest, which this repo doesn
 gemini skills install https://github.com/caleb-tognoli/skillbelle.git --path skills/conduct
 ```
 
-Repeat with `--path skills/screenshots`, `--path skills/cleanup`, `--path skills/grilling`, `--path skills/backlog`, `--path skills/gitsync`, `--path skills/gitmerge`, `--path skills/mergeclean` and `--path skills/loadgate`. Gemini CLI also reads `~/.agents/skills`, so the cross-agent installer works too. (Gemini CLI has been succeeded by Antigravity, which installs plugins with `agy plugin install https://github.com/caleb-tognoli/skillbelle`.)
+Repeat with `--path skills/screenshots`, `--path skills/cleanup`, `--path skills/grilling`, `--path skills/auto-grilling`, `--path skills/backlog`, `--path skills/gitsync`, `--path skills/gitmerge`, `--path skills/mergeclean` and `--path skills/loadgate`. Gemini CLI also reads `~/.agents/skills`, so the cross-agent installer works too. (Gemini CLI has been succeeded by Antigravity, which installs plugins with `agy plugin install https://github.com/caleb-tognoli/skillbelle`.)
 
 ### Manual: clone and link (auto-update with a scheduled pull)
 
@@ -138,13 +140,13 @@ git clone https://github.com/caleb-tognoli/skillbelle.git ~/src/skillbelle
 Windows (directory junctions, no admin needed), e.g. for Claude Code:
 
 ```bat
-for %s in (screenshots conduct cleanup grilling backlog gitsync gitmerge mergeclean loadgate) do mklink /J "%USERPROFILE%\.claude\skills\%s" "%USERPROFILE%\src\skillbelle\skills\%s"
+for %s in (screenshots conduct cleanup grilling auto-grilling backlog gitsync gitmerge mergeclean loadgate) do mklink /J "%USERPROFILE%\.claude\skills\%s" "%USERPROFILE%\src\skillbelle\skills\%s"
 ```
 
 macOS/Linux:
 
 ```bash
-for s in screenshots conduct cleanup grilling backlog gitsync gitmerge mergeclean loadgate; do ln -s ~/src/skillbelle/skills/$s ~/.claude/skills/$s; done
+for s in screenshots conduct cleanup grilling auto-grilling backlog gitsync gitmerge mergeclean loadgate; do ln -s ~/src/skillbelle/skills/$s ~/.claude/skills/$s; done
 ```
 
 Keep it current with `git -C ~/src/skillbelle pull --ff-only` (by hand, from a scheduled task/cron job, or from your agent's session-start hook if it has one).

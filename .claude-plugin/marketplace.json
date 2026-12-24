@@ -7,7 +7,7 @@
     {
       "name": "skillbelle",
       "source": "./",
-      "description": "screenshots, conduct, cleanup, grilling, backlog, gitsync, gitmerge, mergeclean and loadgate skills.",
+      "description": "screenshots, conduct, cleanup, grilling, auto-grilling, backlog, gitsync, gitmerge, mergeclean and loadgate skills.",
       "category": "productivity"
     }
   ]
