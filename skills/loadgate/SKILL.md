@@ -20,6 +20,7 @@ node "<skill>/loadgate.mjs" run --as <preset> --est <minutes> --label "<what it 
 - Output and exit code pass through; the gate's own lines start with `loadgate:` on stderr.
 - **Run it in the background whenever it may wait**, and don't poll: you're woken when it finishes. `--max-wait <min>` gives up with exit code 75.
 - **A run far past its estimate is stopped** with everything it started, exit code 124: after 4 times its estimate but at least 10 minutes more, or after 4 hours without an estimate. Pass `--timeout <min>` when a healthy run may take longer.
+- **A run the user cancels**, waiting or running, exits with 77: don't run it again unless they ask.
 - `--as` (default `mid`): pick by how much this command loads the machine in this project, not by its kind; a test run can be any of the first three.
 
   | preset | CPU % | RAM GB | GPU % | disk % | for |
@@ -46,9 +47,9 @@ While anything gated runs or waits, and for a minute after, loadgate keeps a mac
 
 ## The queue
 
-When the user invokes this skill without arguments or asks about the queue, run `page` and reply with the printed link and summary. It's a live page of the queue, for browsers on this machine only; its server ends by itself an hour after the page was last open. If the user's browser is on another machine, run `status --md <scratch directory>/loadgate-status.md` (the system temp directory if you have none) and link that file instead. Otherwise run `status --mine` only before you report a wait, not in a loop. `>` marks this session's requests; `+` after a time means it may be later.
+When the user invokes this skill without arguments or asks about the queue, run `page` and reply with the printed link and summary. It's a live page of the queue, where the user can also re-rank, limit and cancel requests, for browsers on this machine only; its server ends by itself an hour after the page was last open. If the user's browser is on another machine, run `status` and put the queue in your reply instead. Otherwise run `status --mine` only before you report a wait, not in a loop. `>` marks this session's requests; `+` after a time means it may be later.
 
-`set <id>... --priority <n> --pass-overs <n>|null` re-ranks this session's waiting requests (ids are in `status`); `--timeout <min>` moves the stop limit, also of a running one. Add `--any` for another session's only when the user asks.
+`set <id>... --priority <n> --pass-overs <n>|null` re-ranks this session's waiting requests (ids are in `status`); `--timeout <min>` moves the stop limit, also of a running one. `cancel <id>...` drops waiting requests and stops running ones. Add `--any` to either for another session's only when the user asks.
 
 ## Machine config
 

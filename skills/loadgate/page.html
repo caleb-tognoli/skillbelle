@@ -47,6 +47,28 @@ td small { display: block; }
 #queue table { table-layout: fixed; }
 .c-pos { width: 34px; } .c-time { width: 150px; } .c-why { width: 20%; } .c-line { width: 34%; }
 .running .label { font-weight: 600; }
+.c-edit { width: 30px; }
+td.c-edit { padding-right: 0; }
+button.edit { display: block; padding: 6px; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; opacity: 0; }
+button.edit::before { content: ''; display: block; width: 16px; height: 16px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M2.5 13.5l.7-3L11 2.7l2.3 2.3-7.8 7.8zM9.4 4.3l2.3 2.3'/%3E%3C/svg%3E"); }
+tr:hover button.edit, button.edit:focus-visible { opacity: 1; }
+button.edit:hover { background: var(--track); color: var(--text); }
+@media (hover: none) { button.edit { opacity: 1; } }
+dialog { width: 400px; max-width: calc(100% - 24px); padding: 20px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); }
+dialog::backdrop { background: rgb(0 0 0 / .4); }
+dialog h2 { margin: 0; overflow-wrap: anywhere; }
+.field { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.field[hidden] { display: none; }
+.field label { width: 84px; }
+.field input { width: 96px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); color: var(--text); font: inherit; }
+dialog button { padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+dialog button:hover { background: var(--track); }
+dialog button:disabled { opacity: .5; cursor: default; }
+#edit-error { color: var(--critical); }
+#edit-error:not(:empty) { margin-top: 12px; }
+.actions { display: flex; gap: 8px; margin-top: 20px; }
+#edit-cancel { margin-right: auto; color: var(--critical); }
+#edit-save { font-weight: 600; }
 .over { color: var(--text); font-weight: 600; }
 .icon-bad { color: var(--critical); } .icon-good { color: var(--good); }
 .axis { position: relative; height: 16px; }
@@ -83,6 +105,18 @@ td.c-line { position: relative; }
         <section id="recent" aria-label="Finished lately"></section>
     </div>
 </main>
+<dialog id="edit" aria-labelledby="edit-title">
+    <form>
+        <h2 id="edit-title"></h2>
+        <div id="edit-state" class="muted"></div>
+        <div class="field rank"><label for="edit-priority">Priority</label><input id="edit-priority" type="number" step="1" required>
+            <button type="button" id="edit-first">First</button><button type="button" id="edit-last">Last</button></div>
+        <div class="field rank"><label for="edit-pass">Pass-overs</label><input id="edit-pass" type="number" min="0" step="1" placeholder="unlimited"><span id="edit-passed" class="muted"></span></div>
+        <div class="field"><label for="edit-timeout">Stop after</label><input id="edit-timeout" type="number" min="0" step="any"><span class="muted">minutes</span></div>
+        <div id="edit-error" role="alert"></div>
+        <div class="actions"><button type="button" id="edit-cancel"></button><button type="button" id="edit-close">Close</button><button id="edit-save">Save</button></div>
+    </form>
+</dialog>
 <script>
 const POLL_MS = 2000;
 const $ = id => document.getElementById(id);
@@ -158,19 +192,20 @@ function renderQueue(d) {
             : [`starts ~${clock(e.start)}${e.startUnknown ? '+' : ''}`, h('small', {}, `in ${span(e.start - d.now)}, ${done}`)];
         const tip = [e.label, `${e.running ? 'Started' : 'Starts about'} ${clock(e.start)}, ${done}`, `Estimate: ${e.est == null ? 'none' : `${e.est}m`}`, `Demand: ${e.demand}`, `Id: ${e.id}`].join('\n');
         const bar = styled(h('div', { class: 'bar', title: tip }, e.running ? styled(h('i'), { width: pct(d.now - e.start, e.end - e.start) }) : null), { left: x(e.start), width: pct(e.end - e.start, to - from) });
-        const why = e.running ? [h('span', {}, 'Running'), e.stops ? h('small', {}, `stopped at ${clock(e.stops)} if still going`) : null]
+        const why = e.cancelled ? 'Being cancelled' : e.running ? [h('span', {}, 'Running'), e.stops ? h('small', {}, `stopped at ${clock(e.stops)} if still going`) : null]
             : [e.why ?? 'about to start', h('small', {}, `waited ${span(e.elapsed)}, ${e.passed}`)];
-        return h('tr', { class: e.running ? 'running' : 'waiting' },
+        return h('tr', { class: e.running ? 'running' : 'waiting', 'data-id': e.id },
             h('td', {}, e.running ? '▶' : String(e.position)),
             h('td', {}, h('span', { class: 'label' }, e.label), h('small', {}, `${e.folder} · ${e.type}`)),
             h('td', { class: 'c-line' }, h('div', { class: 'lane' }, marks.map(t => styled(h('div', { class: 'tick' }), { left: x(t) })), bar)),
             h('td', {}, times),
-            h('td', { class: 'c-why' }, why));
+            h('td', { class: 'c-why' }, why),
+            h('td', { class: 'c-edit' }, h('button', { class: 'edit', type: 'button', title: 'Edit', 'aria-label': `Edit ${e.label}` })));
     };
     show('queue', h('table', {},
         h('thead', {}, h('tr', {}, h('th', { class: 'c-pos' }, '#'), h('th', {}, 'Request'),
             h('th', { class: 'c-line' }, h('div', { class: 'axis' }, marks.map(t => styled(h('span', {}, clock(t)), { left: x(t) })))),
-            h('th', { class: 'c-time' }, 'Time'), h('th', { class: 'c-why' }, 'Status'))),
+            h('th', { class: 'c-time' }, 'Time'), h('th', { class: 'c-why' }, 'Status'), h('th', { class: 'c-edit' }))),
         h('tbody', {}, d.entries.map(row))));
 }
 function renderRecent(d) {
@@ -179,11 +214,78 @@ function renderRecent(d) {
         h('td', {}, r.label, h('small', {}, r.folder)),
         h('td', { class: 'nowrap' }, `${r.minutes}m`, r.est == null ? null : h('small', {}, `estimated ${r.est}m`)),
         h('td', { class: 'nowrap c-opt' }, `${r.waited}m`),
-        h('td', { class: 'nowrap' }, r.exit === 0 ? [h('span', { class: 'icon-good' }, '✓ '), 'ok'] : [h('span', { class: 'icon-bad' }, '✕ '), r.stopped ? 'stopped, too long' : `exit ${r.exit}`]));
+        h('td', { class: 'nowrap' }, r.cancelled ? 'cancelled' : r.exit === 0 ? [h('span', { class: 'icon-good' }, '✓ '), 'ok'] : [h('span', { class: 'icon-bad' }, '✕ '), r.stopped ? 'stopped, too long' : `exit ${r.exit}`]));
     show('recent', d.recent.length
         ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Ended'), h('th', {}, 'Request'), h('th', {}, 'Took'), h('th', { class: 'c-opt' }, 'Waited'), h('th', {}, 'Result'))), h('tbody', {}, d.recent.map(row)))
         : h('div', { class: 'muted' }, 'No finished runs yet.'));
 }
+
+// The dialog that edits one request. It stays outside the queue, so updates leave it alone.
+const FIELDS = { priority: $('edit-priority'), passOvers: $('edit-pass'), timeout: $('edit-timeout') };
+let queue = [], editing = null, shown = {}, confirming = false;   // `shown`: each field's last value from the queue
+const editError = text => { $('edit-error').textContent = text; };
+function openEdit(id) {
+    const e = queue.find(x => x.id === id);
+    if (!e) return;
+    editing = e; confirming = false;
+    for (const [k, input] of Object.entries(FIELDS)) input.value = shown[k] = String(e[k] ?? '');
+    $('edit-title').textContent = e.label;
+    editError('');
+    updateEdit();
+    $('edit').showModal();
+}
+// After each update: follows the request, but keeps what was typed.
+function updateEdit() {
+    if (!editing) return;
+    const e = queue.find(x => x.id === editing.id), gone = !e || e.cancelled;
+    $('edit-save').disabled = $('edit-cancel').disabled = gone;
+    if (gone) { $('edit-state').textContent = e ? 'Being cancelled' : 'No longer in the queue'; return; }
+    editing = e;
+    for (const [k, input] of Object.entries(FIELDS)) {
+        const value = String(e[k] ?? '');
+        if (value !== shown[k] && input.value === shown[k]) input.value = value;
+        shown[k] = value;
+    }
+    $('edit-state').textContent = e.running ? `Running for ${span(e.elapsed)}` : `Waiting, #${e.position}`;
+    $('edit-passed').textContent = `${e.passedOver} used`;
+    document.querySelectorAll('.rank').forEach(el => { el.hidden = e.running; });
+    FIELDS.priority.disabled = FIELDS.passOvers.disabled = e.running;
+    $('edit-cancel').textContent = !e.running ? 'Cancel request' : confirming ? 'Stop it now?' : 'Stop';
+}
+async function sendEdit(change) {
+    try {
+        const res = await fetch('/change', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: editing.id, running: editing.running, ...change }), signal: AbortSignal.timeout(40000) });
+        if (!res.ok) throw new Error(await res.text());
+        $('edit').close();
+    } catch (e) { editError(e instanceof TypeError ? 'Loadgate did not answer.' : e.message); }
+    poll();
+}
+$('queue').addEventListener('click', ev => {
+    const button = ev.target.closest('button.edit');
+    if (button) openEdit(button.closest('tr').dataset.id);
+});
+$('edit').addEventListener('close', () => { editing = null; });
+$('edit').addEventListener('input', () => editError(''));
+$('edit-close').addEventListener('click', () => $('edit').close());
+// Above, or below, every other waiting request; no change when it is there already.
+for (const [button, sign] of [['edit-first', 1], ['edit-last', -1]]) {
+    $(button).addEventListener('click', () => {
+        const others = queue.filter(e => !e.running && e.id !== editing.id).map(e => sign * e.priority);
+        FIELDS.priority.value = sign * Math.max(sign * editing.priority, ...others.map(p => p + 1));
+    });
+}
+$('edit-cancel').addEventListener('click', () => {
+    if (editing.running && !confirming) { confirming = true; updateEdit(); return; }
+    sendEdit({ cancel: true });
+});
+$('edit').querySelector('form').addEventListener('submit', ev => {
+    ev.preventDefault();
+    const change = {};
+    for (const [k, input] of Object.entries(FIELDS)) if (!input.disabled && input.value !== shown[k]) change[k] = input.value === '' ? null : Number(input.value);
+    if (!Object.keys(change).length) { $('edit').close(); return; }
+    if (editing.running && change.timeout * 60000 <= editing.elapsed) { editError(`It has already run ${span(editing.elapsed)}. To end it, use Stop.`); return; }
+    sendEdit(change);
+});
 
 // The open tab is in the address, so a reload keeps it. The other one is hidden, so the browser's search skips it.
 function showTab() {
@@ -207,7 +309,8 @@ async function poll() {
         $('summary').textContent = `${run} running, ${wait} waiting`;
         document.title = `${run} running, ${wait} waiting - Loadgate`;
         $('awake').textContent = `Machine ${d.awake}`;
-        renderLoad(d); renderQueue(d); renderRecent(d);
+        queue = d.entries;
+        renderLoad(d); renderQueue(d); renderRecent(d); updateEdit();
         lastOk = Date.now();
         $('link').className = 'muted';
         $('link').textContent = `Live, updated ${new Date().toLocaleTimeString('en-GB')}`;

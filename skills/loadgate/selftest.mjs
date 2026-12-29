@@ -1,11 +1,11 @@
 // Self-test for loadgate.mjs: how the queue survives a state file that other programs hold, damage or leave behind,
-// who goes first (priorities, pass-over limits, short jobs passing blocked ones, `set`), presets, estimates from history, runs inside gated runs, the stop limit, machine sleep, and the live page.
+// who goes first (priorities, pass-over limits, short jobs passing blocked ones, `set`), cancelling, presets, estimates from history, runs inside gated runs, the stop limit, machine sleep, and the live page.
 //   node <loadgate skill folder>/selftest.mjs [<other loadgate.mjs to test> [<text in the names of the tests to run>]]
 // Uses its own temporary SKILLBELLE_HOME, so the real queue isn't touched. Takes about five minutes; exit code 0 when all pass.
 // The tests that hold a file open need Windows, where an open file blocks its replacement; elsewhere they're skipped.
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer, connect } from 'node:net';
-import { get } from 'node:http';
+import { get, request } from 'node:http';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir, platform } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
@@ -228,6 +228,24 @@ const tests = {
         for (const r of [a, b, c]) check(await r.exit === 0, `died: ${r.err}`);
         check(m.order() === 'a c b', `ran as: ${m.order()}`);
     },
+    async 'cancel: drops a waiting request, stops a running one with its tree, and says who did it'(m) {
+        const a = await m.queue('a', null), b = await m.queue('b', 0), c = await m.queue('c', 0);
+        await until('a started', a.started);
+        const other = m.gate(['cancel', m.id('b'), m.id('c')], 'someone-else');
+        check(other.code === 2 && /another session/.test(other.out), other.out);
+        check(m.gate(['cancel', m.id('b'), '--any'], 'someone-else').code === 0, '--any was refused');
+        check(await b.exit === 77 && /by the user; don't run it again/.test(b.err) && !b.started(), `b: ${b.err}`);
+        const child = m.entries().find(e => e.label === 'a').childPid;
+        check(m.gate(['cancel', m.id('a')]).code === 0, 'cancelling an own running request was refused');
+        check(await a.exit === 77 && /by its own session/.test(a.err) && !lives(child), `a: ${a.err}`);
+        check(await c.exit === 0, `c died: ${c.err}`);
+        check(m.history().map(h => `${h.label} ${h.exit} ${!!h.cancelled}`).join() === 'a 77 true,c 0 false', JSON.stringify(m.history()));
+        const h = m.run('h', 60000, 0, ['--until', 'log:never', '--log', m.path('h.log')]);
+        await until('h started', h.started);
+        const host = m.entries().find(e => e.label === 'h').childPid;
+        check(m.gate(['cancel', m.id('h')]).code === 0 && await h.exit === 77 && !lives(host), `h: ${h.err}`);
+        check(m.labels() === '', `left in the queue: ${m.labels()}`);
+    },
     async 'requests of an older version: no negative priority waits behind them for good'(m) {
         const a = await m.queue('a', 5000);
         await until('a started', a.started);
@@ -391,6 +409,32 @@ const tests = {
         delete st.page;
         writeFileSync(m.state, JSON.stringify(st));
         await until('a server no longer in the state ends', () => !lives(nextPid));
+    },
+    async 'page: changes and cancels requests, for the page itself only'(m) {
+        const a = await m.queue('a', null), b = await m.queue('b', 0), c = await m.queue('c', 0);
+        await until('a started', a.started);
+        const url = /http:\/\/127\.0\.0\.1:\d+\//.exec(m.gate(['page']).out)[0], server = JSON.parse(readFileSync(m.state, 'utf8')).page.pid;
+        const post = (body, headers = {}) => new Promise((ok, fail) => {
+            const req = request(`${url}change`, { method: 'POST', headers: { Origin: url.slice(0, -1), 'Content-Type': 'application/json', ...headers } }, r => { let text = ''; r.on('data', d => { text += d; }); r.on('end', () => ok(`${r.statusCode} ${text}`)); });
+            req.on('error', fail);
+            req.end(JSON.stringify(body));
+        });
+        const ids = { a: m.id('a'), b: m.id('b'), c: m.id('c') }, entry = label => m.entries().find(e => e.label === label);
+        for (const headers of [{ Origin: 'http://example.com' }, { Origin: 'null' }, { 'Content-Type': 'text/plain' }]) check(/^403/.test(await post({ id: ids.b, cancel: true }, headers)), `accepted: ${JSON.stringify(headers)}`);
+        for (const [body, text] of [[{ id: ids.c, priority: 1.5 }, 'whole number'], [{ id: ids.c, passOvers: -1 }, 'whole number'], [{ id: ids.c, timeout: 0 }, 'more than 0'], [{ id: ids.c }, 'nothing to change'],
+            [{ id: 'gone', priority: 1 }, 'no request'], [{ id: ids.a, priority: 1 }, 'already running'], [{ id: ids.a, running: false, cancel: true }, 'just started']]) {
+            const r = await post(body);
+            check(r.startsWith('409') && r.includes(text), `${JSON.stringify(body)}: ${r}`);
+        }
+        check(/^400/.test(await post(null)), 'an empty change was accepted');
+        check(!entry('b').cancelled && !entry('a').cancelled && entry('c').priority === 0, 'a refused change was applied');
+        check(await post({ id: ids.c, priority: 2, passOvers: null, timeout: 7 }) === '200 ok', 'a change was refused');
+        check(entry('c').priority === 2 && entry('c').passOvers === null && entry('c').timeout === 7, JSON.stringify(entry('c')));
+        check(await post({ id: ids.b, running: false, cancel: true }) === '200 ok' && await b.exit === 77 && /by the user/.test(b.err), `b: ${b.err}`);
+        check(await post({ id: ids.a, running: true, cancel: true }) === '200 ok' && await a.exit === 77, `a: ${a.err}`);
+        check(await c.exit === 0, `c died: ${c.err}`);
+        process.kill(server);
+        await until('the server ended', () => !lives(server));
     },
     async 'bad queue options are refused'(m) {
         for (const [args, text] of [[['--urgent'], '--priority <n>'], [['--priority', '1.5'], 'whole number'], [['--pass-overs', '-1'], 'or null'], [['--priority'], 'whole number']]) {
