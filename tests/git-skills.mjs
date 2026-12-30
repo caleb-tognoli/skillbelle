@@ -200,6 +200,34 @@ try {
         r = clean(main, 'remove', '--worktree', main);
         check('remove: never the main checkout', r.code === 3, r.out);
     }
+    { // ---------- push ----------
+        const { main, wt, d, origin } = setup();
+        const far = () => head(origin, 'main');
+        commit(wt, 'b.txt', 'b\n', 'Add b');
+        land(wt, 'prep');
+        check('push: alone refuses unlanded work', land(wt, 'land', '--push').code === 2 && far() === head(main));
+        let r = land(wt, 'land', '--rebase');
+        check('push: not without --push', r.code === 0 && /nothing pushed/.test(r.out) && far() !== head(main), r.out);
+        r = land(wt, 'land', '--push');
+        check('push: alone, after a landing', r.code === 0 && /^pushed main to origin\/main: 1 commit/.test(r.out) && far() === head(main), r.out);
+        r = land(wt, 'land', '--push');
+        check('push: nothing left', r.code === 0 && /^nothing to push/.test(r.out), r.out);
+        commit(wt, 'c.txt', 'c\n', 'Add c'); commit(wt, 'c.txt', 'c2\n', 'Edit c');
+        land(wt, 'prep'); r = land(wt, 'land', '--squash', '-m', 'Add c', '--push');
+        check('push: with the landing', r.code === 0 && /^landed squash/.test(r.out) && !/nothing pushed/.test(r.out) && /^pushed main/m.test(r.out) && far() === head(main), r.out);
+        commit(main, 'd.txt', 'd\n', 'Add d');
+        r = land(main, 'land', '--push', 'main');
+        check('push: from the base itself', r.code === 0 && far() === head(main), r.out);
+        // The remote moves after prep: the landing stands, the push is refused and not forced.
+        const other = join(d, 'other'); git(d, 'clone', '-q', origin, other);
+        commit(wt, 'e.txt', 'e\n', 'Add e'); land(wt, 'prep');
+        commit(other, 'f.txt', 'f\n', 'Add f'); git(other, 'push', '-q');
+        r = land(wt, 'land', '--squash', '-m', 'Add e', '--push');
+        check('push: rejected', r.code === 4 && /^landed squash/.test(r.out) && /^not pushed: /m.test(r.out) && far() === head(other) && existsSync(join(main, 'e.txt')), r.out);
+        git(main, 'branch', 'local-base');
+        r = land(main, 'land', '--push', 'local-base');
+        check('push: a base the remote lacks asks', r.code === 4 && /has no branch "local-base"/.test(r.out), r.out);
+    }
     { // ---------- landed, however it got there ----------
         const { main, wt } = setup();
         commit(wt, 'b.txt', 'b\n', 'Add b'); commit(wt, 'c.txt', 'c\n', 'Add c');

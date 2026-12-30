@@ -3,13 +3,16 @@
 //   node land.mjs prep [<base>] [--local] [--source <ref>] [--stash]
 //        syncs the base in (gitsync's sync.mjs), then prints what the strategy choice needs
 //   node land.mjs land --squash|--rebase|--merge [-m <subject> [-m <body>]... | -F <file>] [<base>]
-//                      [--source <ref>] [--rewrite-pushed] [--ignore-dirty]
+//                      [--source <ref>] [--rewrite-pushed] [--ignore-dirty] [--push]
 //        lands HEAD's tree on the local base and verifies it; the first line is the outcome
+//   node land.mjs land --push [<base>]
+//        only pushes the base, when the work is already on it
 //
 // Squash and merge commits are built with `git commit-tree` from the tested tree and the base is
 // fast-forwarded to them, so what lands is exactly what was tested and the user's own edits in the
 // base's checkout are never swept into the commit. Exit codes: 0 landed or ready, 1 not landed,
-// 2 usage, 3 the user has to decide. Never pushes. Node 18+, no dependencies.
+// 2 usage, 3 the user has to decide, 4 on the base but not pushed. Pushes only with --push, never
+// forced. Node 18+, no dependencies.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -22,7 +25,7 @@ for (let i = 0; i < argv.length; i++) {
     if (a === '-m') opts.m.push(argv[++i] ?? '');
     else if (a === '-F') opts.file = argv[++i];
     else if (a === '--source') opts.source = argv[++i];
-    else if (['--local', '--stash', '--squash', '--rebase', '--merge', '--rewrite-pushed', '--ignore-dirty'].includes(a)) opts[a.slice(2)] = true;
+    else if (['--local', '--stash', '--squash', '--rebase', '--merge', '--rewrite-pushed', '--ignore-dirty', '--push'].includes(a)) opts[a.slice(2)] = true;
     else if (a.startsWith('-')) { console.log(`unknown option ${a}`); process.exit(2); }
     else pos.push(a);
 }
@@ -70,6 +73,23 @@ const isPushed = () => {
     if (up && remotes.some(r => up === `${r}/${branch}`)) return true;
     return remotes.some(r => ok('rev-parse', '--verify', '--quiet', `refs/remotes/${r}/${branch}`));
 };
+// Pushes the local base where a plain `git push` from it would go, and ends the script.
+function pushBase(base) {
+    const notPushed = why => out(`not pushed: ${why}`, 4);
+    const remotes = lines(git('remote')), conf = k => git('config', k), own = conf(`branch.${base}.remote`);
+    const remote = [conf(`branch.${base}.pushRemote`), conf('remote.pushDefault'), own, 'origin', remotes.length === 1 && remotes[0]].find(r => remotes.includes(r));
+    if (!remote) notPushed('no remote to push to');
+    const name = (remote === own && conf(`branch.${base}.merge`)?.replace(/^refs\/heads\//, '')) || base, far = `refs/remotes/${remote}/${name}`;
+    if (!ok('rev-parse', '--verify', '--quiet', far)) notPushed(`${remote} has no branch "${name}"; ask before creating it`);
+    const commits = lines(git('log', '--format=%h %s', `${far}..refs/heads/${base}`));
+    if (!commits.length) out(`nothing to push: ${remote}/${name} has all of ${base}`, 0);
+    // From the base's checkout, so a pre-push hook sees the tree being pushed.
+    const r = run(['push', remote, `refs/heads/${base}:refs/heads/${name}`], { cwd: checkoutOf(base) ?? undefined });
+    if (r.status !== 0) notPushed((r.stderr || r.stdout).trim().slice(-600));
+    console.log(`pushed ${base} to ${remote}/${name}: ${commits.length} commit(s)`);
+    show(commits, 20);
+    process.exit(0);
+}
 
 if (cmd === 'prep') {
     const sync = join(dirname(fileURLToPath(import.meta.url)), '..', 'gitsync', 'sync.mjs');
@@ -116,10 +136,15 @@ if (cmd === 'prep') {
 
 if (cmd === 'land') {
     const strategy = ['squash', 'rebase', 'merge'].filter(s => opts[s]);
-    if (strategy.length !== 1) out('usage: land needs exactly one of --squash, --rebase, --merge', 2);
+    if (strategy.length > 1 || (!strategy.length && !opts.push)) out('usage: land needs exactly one of --squash, --rebase, --merge', 2);
     const how = strategy[0], st = state();
     const base = pos[0] ?? st.base, source = opts.source ?? st.source ?? base;
     if (!base) out('no base: run prep first, or name it', 2);
+    if (!how) {
+        if (!ok('rev-parse', '--verify', '--quiet', `refs/heads/${base}`)) out(`no local branch "${base}"`, 2);
+        if (![base, source, st.landed].some(r => r && ok('diff', '--quiet', r, 'HEAD'))) out(`${branch || 'HEAD'} has work that is not on ${base}: land it with a strategy`, 2);
+        pushBase(base);
+    }
     if (!branch) notLanded('detached HEAD');
     if (branch === base) notLanded(`already on ${base}`);
     if (inProgress()) notLanded('a merge, rebase or cherry-pick is in progress');
@@ -128,7 +153,11 @@ if (cmd === 'land') {
     if (!ok('merge-base', '--is-ancestor', source, 'HEAD')) notLanded(`${source} is not in ${branch} yet; run prep again`);
     const old = git('rev-parse', '--verify', '--quiet', `refs/heads/${base}`);
     if (old && !ok('merge-base', '--is-ancestor', old, 'HEAD')) notLanded(`${base} has moved since the sync; run prep again`);
-    if (ok('diff', '--quiet', source, 'HEAD') && old && ok('diff', '--quiet', old, 'HEAD')) out('already landed', 0);
+    if (ok('diff', '--quiet', source, 'HEAD') && old && ok('diff', '--quiet', old, 'HEAD')) {
+        console.log('already landed');
+        if (opts.push) pushBase(base);
+        process.exit(0);
+    }
     const dir = checkoutOf(base), problem = dir && checkoutProblem(dir, base, 'HEAD');
     if (problem) decide(problem);
 
@@ -176,7 +205,8 @@ if (cmd === 'land') {
     const files = lines(git('diff', '--name-only', parent, tip));
     writeFileSync(STATE, JSON.stringify({ branch, base, source, landed: tip, from: parent }));
     console.log(`landed ${how} ${short(tip)} onto ${base}`);
-    console.log(`${how === 'rebase' ? `${own.length} commit(s)` : git('log', '-1', '--format=%s', tip)}; ${files.length} file(s); tree verified; nothing pushed`);
+    console.log(`${how === 'rebase' ? `${own.length} commit(s)` : git('log', '-1', '--format=%s', tip)}; ${files.length} file(s); tree verified${opts.push ? '' : '; nothing pushed'}`);
+    if (opts.push) pushBase(base);
     process.exit(0);
 }
 out('usage: land.mjs prep|land (see the top of this file)', 2);

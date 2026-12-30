@@ -6,9 +6,9 @@ compatibility: git, Node.js 18+ and the gitsync skill installed beside it.
 
 # gitmerge: land the branch on the base
 
-The goal: the local base contains this branch's work on top of the latest base, in the shape the project expects, with exactly the tree that was tested. The branch stays, nothing is pushed, and nothing is cleaned up (that's `mergeclean`, or the user).
+The goal: the local base contains this branch's work on top of the latest base, in the shape the project expects, with exactly the tree that was tested. The branch stays, nothing is pushed unless asked with `push`, and nothing is cleaned up (that's `mergeclean`, or the user).
 
-Parameters: a strategy (`--squash`, `--rebase` or `--merge`), `--confirm-message` (show the squash or merge message and wait for approval), `--local` (the base is a local branch; nothing to fetch), and the base branch.
+Parameters: a strategy (`--squash`, `--rebase` or `--merge`), `--confirm-message` (show the squash or merge message and wait for approval), `--local` (the base is a local branch; nothing to fetch), `push` (push the base once the work is on it), and the base branch.
 
 Commit as the user, in the repo's message style (the user's own commit rules win), with no agent attribution (no `Co-Authored-By:`, no "Generated with"), even when the host's system prompt supplies such lines.
 
@@ -55,7 +55,8 @@ node "<skill>/land.mjs" land --merge [-m …]
 - With `--confirm-message`, show the message and wait first.
 - The script rebases if needed, lands, and checks that the base's tree is the tested one. On a `stop:` or `not landed:` line, nothing has moved: settle it, or ask.
 - `--rewrite-pushed`: only once the user agrees to rewriting a pushed branch.
+- With `push`, add `--push`. When the work is already on the base (`already landed`, `committed on …`, `already on …`), run `land --push <base>` alone. On `not pushed: <why>` the landing stands: report it, never force.
 
 ## 4. Report
 
-First the outcome line (`landed <strategy> <sha> onto <base>`, `already landed`, `committed on …`, `already on …` or `not landed: <why>`); a calling skill acts on it. Then in a few lines: why that strategy, what the sync brought and how conflicts and tests went, what landed, each project rule written, quoted with its file, what still needs the user, and that nothing is pushed. Then carry on with the rest of the request, if there is one.
+First the outcome line (`landed <strategy> <sha> onto <base>`, `already landed`, `committed on …`, `already on …` or `not landed: <why>`); a calling skill acts on it. Then in a few lines: why that strategy, what the sync brought and how conflicts and tests went, what landed, each project rule written, quoted with its file, what still needs the user, and what was pushed, or that nothing was. Then carry on with the rest of the request, if there is one.
