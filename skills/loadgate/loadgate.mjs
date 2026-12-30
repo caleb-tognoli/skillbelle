@@ -6,7 +6,8 @@
 //                         [--est <min>] [--label <text>] [--priority <n>] [--pass-overs <n>|null] [--max-wait <min>]
 //                         [--timeout <min>] [--until port:<n>|url:<url>|log:<text>] [--ready-timeout <min>] [--log <file>]
 //                         -- <program> <arg>...  |  -- "<shell command line>"
-//   node loadgate.mjs set <id>... [--priority <n>] [--pass-overs <n>|null] [--timeout <min>] [--any]
+//   node loadgate.mjs set <id>... [--as <preset>] [--cpu %] [--ram GB] [--gpu %] [--disk %] [--est <min>] [--label <text>]
+//                         [--priority <n>] [--pass-overs <n>|null] [--timeout <min>] [--any]
 //   node loadgate.mjs cancel <id>... [--any]
 //   node loadgate.mjs status [--mine] [--json]
 //   node loadgate.mjs page
@@ -76,6 +77,8 @@ const alive = pid => {
 };
 // A file another program keeps open (a reader, a virus scanner), or a lock that stays taken. The caller tries again later.
 class Busy extends Error {}
+// A value the user gave that can't be used; the message says why.
+class Invalid extends Error {}
 // Runs `fn` until it works, for about a second, so a lock held meanwhile never looks stale.
 const retryIO = (what, fn) => {
     for (let i = 0; ; i++) {
@@ -149,12 +152,16 @@ function queueOptions(opts) {
     return out;
 }
 const validPassOvers = n => n === null || (Number.isSafeInteger(n) && n >= 0);
-// The minutes given with --<name>, or null without it.
-function minutesOption(opts, name) {
-    if (!(name in opts)) return null;
-    if (!(Number(opts[name]) > 0)) die(`--${name} must be minutes > 0`);
-    return Number(opts[name]);
+// A number given as an option or in a page field; NaN for anything else, an empty value too.
+const toNumber = v => typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN;
+const MINUTES = { est: 'the estimate', timeout: 'the stop limit' };
+function toMinutes(value, name) {
+    const n = toNumber(value);
+    if (!(n > 0 && n < Infinity)) throw new Invalid(`${MINUTES[name] ?? `--${name}`} must be more than 0 minutes`);
+    return n;
 }
+// The minutes given with --<name>, or null without it.
+const minutesOption = (opts, name) => name in opts ? toMinutes(opts[name], name) : null;
 
 // ---------- config, lock, state ----------
 function detect() {
@@ -425,9 +432,39 @@ function awakeText(st, cfg) {
     return { held: 'kept awake', battery: 'not kept awake (on battery)', unavailable: 'not kept awake (no way to do it found here)' }[st.awake.hold] ?? 'about to be kept awake';
 }
 
+// ---------- what a request declares ----------
+const resourceName = r => r === 'disk' ? 'disk' : r.toUpperCase();
+// The figures of preset `name`, or null if there is none.
+function presetFigures(name, cfg) {
+    const p = { ...OLD_PRESETS[name], ...cfg.presets[name] };
+    return Object.keys(p).length ? p : null;
+}
+// The demand `given` as options or page fields: all figures of preset `as`, if given, and over them the single ones,
+// capped to the machine.
+function givenDemand(given, cfg) {
+    const preset = 'as' in given ? presetFigures(given.as, cfg) : {};
+    if (!preset) throw new Invalid(`unknown preset "${given.as}"; known: ${Object.keys(cfg.presets).join(', ')}`);
+    const out = { ...preset };
+    for (const r of RES) {
+        if (r in given) out[r] = toNumber(given[r]);
+        else if (!('as' in given)) continue;
+        if (!(out[r] >= 0)) throw new Invalid(`${resourceName(r)} must be a number from 0`);
+        out[r] = Math.min(out[r], cfg.capacity[r]);
+    }
+    return out;
+}
+// The label of a request: the one given, or its command when that is empty.
+const labelText = (label, command) => [label ?? '', command].map(t => t.replace(/\s+/g, ' ').trim().slice(0, 60)).find(Boolean) ?? '';
+// The preset, and the figures that differ from it.
+function presetText(e, cfg) {
+    const p = !e.demand.exclusive && presetFigures(e.preset, cfg);
+    return [e.preset, ...(p ? RES.filter(r => e.demand[r] !== Math.min(p[r], cfg.capacity[r])).map(r => `${r} ${e.demand[r]}`) : [])].join(', ');
+}
+const estText = e => e.est == null ? 'no estimate' : `est ${e.est}m from ${e.estSource === 'caller' ? '--est' : e.estSource}`;
+
 // ---------- admission ----------
 // An amount of a resource as text; `named` adds its name.
-const amount = (r, n, named) => `${round1(n)}${r === 'ram' ? ' GB' : '%'}${named ? ` ${r === 'disk' ? 'disk' : r.toUpperCase()}` : ''}`;
+const amount = (r, n, named) => `${round1(n)}${r === 'ram' ? ' GB' : '%'}${named ? ` ${resourceName(r)}` : ''}`;
 // Why `e` can't join the running work now, or null if it can. `live` holds the current readings.
 // "Unreserved" is what running work has not declared; "idle now" and "free now" are measured. `brief` leaves these out.
 function blocker(e, st, cfg, live, brief) {
@@ -544,6 +581,9 @@ function historyEstimate(project, dir, key) {
 }
 // Minutes after which a run with this estimate is stopped.
 const stopAfter = (est, { stopAfter: s }) => est == null ? s.noEstimateMinutes : round1(Math.max(est * s.timesEstimate, est + s.extraMinutes));
+// Whether the limit of `e` comes from its estimate. The derived limit is kept beside it, as an older loadgate may set only
+// `timeout`; an entry queued without that has the limit its estimate gives.
+const limitDerived = (e, cfg) => e.timeout === (e.derivedTimeout === undefined ? stopAfter(e.est, cfg) : e.derivedTimeout);
 // When running `e` is stopped; NaN for one of an older version, which has no limit.
 const stopsAt = e => e.startedAt + (e.slept ?? 0) + e.timeout * 60000;
 // Expected start and end per entry, from declared demand and estimates only (live load and pass-overs ignored).
@@ -653,19 +693,15 @@ async function cmdRun(argv) {
     if (!rest || rest.length === 0) die('run needs a command after "--"');
     const { text: command, start: startCommand } = parseCommand(rest);
 
-    const label = (opts.label ?? command).replace(/\s+/g, ' ').slice(0, 60);
+    const label = labelText(opts.label, command);
     if (opts.until && !/^(port|url|log):./.test(opts.until)) die('--until takes port:<n>, url:<url> or log:<text>');
     const outer = process.env.LOADGATE_HELD;
     if (outer && await holdsSlot(outer)) return runNested(opts, rest, startCommand, outer, label);
 
     const cfg = loadConfig();
     const presetName = opts.as ?? 'mid';
-    const demand = { ...OLD_PRESETS[presetName], ...cfg.presets[presetName] };
-    if (!Object.keys(demand).length) die(`unknown preset "${presetName}"; known: ${Object.keys(cfg.presets).join(', ')}`);
-    for (const r of RES) if (opts[r] != null) demand[r] = Number(opts[r]);
+    const demand = givenDemand({ ...opts, as: presetName }, cfg);
     if (opts.exclusive) demand.exclusive = true;
-    for (const r of RES) if (!(demand[r] >= 0)) die(`--${r} must be a number`);
-    for (const r of RES) demand[r] = Math.min(demand[r], cfg.capacity[r]);
 
     const cwd = process.cwd();
     const { project, top, dir } = projectRoot(cwd);
@@ -673,20 +709,28 @@ async function cmdRun(argv) {
     // Earlier runs know better than a guess: --est counts only for a command with no history.
     const guess = minutesOption(opts, 'est'), past = skipBusy(() => historyEstimate(project, dir, key)) ?? null;
     const est = past?.est ?? guess ?? null, estSource = past ? 'history' : guess != null ? 'caller' : 'unknown';
-    const estText = past ? `est ${est}m from ${past.runs} earlier run${past.runs > 1 ? 's' : ''}${guess != null && guess !== est ? ` (--est ${guess} not used)` : ''}`
-        : guess != null ? `est ${est}m from --est` : 'no estimate';
-    let timeout = (opts.until ? minutesOption(opts, 'ready-timeout') : null) ?? minutesOption(opts, 'timeout') ?? stopAfter(est, cfg);
+    const unusedGuess = guess != null && guess !== est ? guess : null;
+    const pastText = past && `est ${est}m from ${past.runs} earlier run${past.runs > 1 ? 's' : ''}${unusedGuess != null ? ` (--est ${guess} not used)` : ''}`;
+    const limit = (opts.until ? minutesOption(opts, 'ready-timeout') : null) ?? minutesOption(opts, 'timeout');
+    const timeout = limit ?? stopAfter(est, cfg);
     const maxWait = opts['max-wait'] != null ? Number(opts['max-wait']) * 60000 : null;
 
     const id = randomBytes(3).toString('hex');
     const enqueuedAt = now();
-    const entry = { id, pid: process.pid, childPid: null, session: SESSION, cwd: cwd.replace(/\\/g, '/'), project, label, command, key, preset: demand.exclusive ? 'exclusive' : presetName, demand, est, estSource, priority, passOvers: passOvers === undefined ? cfg.passOvers : passOvers, timeout, enqueuedAt, slept: 0, passedOver: 0, fillsGaps: true, cancellable: true, state: 'waiting' };
+    const entry = { id, pid: process.pid, childPid: null, session: SESSION, cwd: cwd.replace(/\\/g, '/'), project, label, command, key, preset: demand.exclusive ? 'exclusive' : presetName, demand, est, estSource, priority, passOvers: passOvers === undefined ? cfg.passOvers : passOvers, timeout, derivedTimeout: limit == null ? timeout : null, enqueuedAt, slept: 0, passedOver: 0, fillsGaps: true, cancellable: true, state: 'waiting' };
     removeOldTemps();
 
     let childPid = null, cancelled = null;
-    const cancelText = () => `"${label}" was cancelled by ${cancelled === 'user' ? "the user; don't run it again unless they ask" : 'its own session'}`;
-    const remove = st => { st.entries = st.entries.filter(e => e.id !== id); };
-    const leave = () => skipBusy(() => withState(remove));   // if it fails, the entry goes once this process has ended
+    const cancelText = () => `"${entry.label}" was cancelled by ${cancelled === 'user' ? "the user; don't run it again unless they ask" : 'its own session'}`;
+    const declared = (between = '') => `"${entry.label}"${between} [${demandText(entry.demand)}; ${entry.estSource === 'history' ? pastText : estText(entry)}]`;
+    // `set` and the page change the entry in the state; `entry` follows it.
+    const follow = own => {
+        const before = declared();
+        for (const k of EDITABLE) if (own && k in own) entry[k] = own[k];
+        if (declared() !== before) log(`changed to ${declared()}`);
+    };
+    const remove = st => { const own = st.entries.find(e => e.id === id); st.entries = st.entries.filter(e => e.id !== id); return own; };
+    const leave = () => follow(skipBusy(() => withState(remove)));   // if it fails, the entry goes once this process has ended
     onStopSignal(() => { if (childPid) killTree(childPid); try { leave(); } catch { /* best effort */ } process.exit(130); });
 
     const meter = new CpuMeter(), waiting = new AwakeClock();
@@ -696,11 +740,11 @@ async function cmdRun(argv) {
         const attempt = () => withState(st => {
             if (!st.entries.some(e => e.id === id)) st.entries.push({ ...entry });   // a copy: a failed write must leave `entry` waiting
             const own = st.entries.find(e => e.id === id);
-            if (own.cancelled) { remove(st); return { cancelled: own.cancelled }; }
+            if (own.cancelled) { remove(st); return { own, cancelled: own.cancelled }; }
             own.slept = waiting.slept;
             ensureKeeper(st);
             const live = { ram: freeRamGB(), cpuIdle: meter.idle(), readings: freshReadings(st) };
-            const d = decide(st, id, cfg, live);
+            const d = { own, ...decide(st, id, cfg, live) };
             if (d.start) {
                 own.state = 'running'; own.startedAt = now(); own.slept = 0;
             } else {
@@ -718,6 +762,7 @@ async function cmdRun(argv) {
             if (now() - busySince > BUSY_LIMIT_MS) die(`gave up after ${fmtMin(now() - busySince)}: ${e.message}`, 1);
             res = { start: false, reason: `${e.message}; trying again` };
         }
+        follow(res.own);
         if (res.cancelled) { cancelled = res.cancelled; log(cancelText()); process.exit(EXIT_CANCELLED); }
         if (res.start) break;
         waiting.tick(60000);
@@ -725,7 +770,7 @@ async function cmdRun(argv) {
         const report = `${res.position}|${res.reason.replace(/[\d.]+/g, '#')}`;
         if (report !== lastReport || now() - lastReportAt > 10 * 60000) {
             const eta = res.eta ? `, start in ~${fmtMin(res.eta.at - now())}${res.eta.unknown ? '+' : ''}` : '';
-            log(`${lastReport ? 'still waiting' : `queued "${label}" [${demandText(demand)}; ${estText}]`}: ${res.position ? `position ${res.position}${eta}; ` : ''}${res.reason}`);
+            log(`${lastReport ? 'still waiting' : `queued ${declared()}`}: ${res.position ? `position ${res.position}${eta}; ` : ''}${res.reason}`);
             lastReport = report; lastReportAt = now();
         }
         await sleep(TICK_MS);
@@ -734,35 +779,35 @@ async function cmdRun(argv) {
         if (waiting.slept > slept) busySince = null;
     }
     const clock = new AwakeClock(), waited = waiting.elapsed();
-    log(`started "${label}"${waited > 3000 ? ` after waiting ${fmtMin(waited)}` : ''} [${demandText(demand)}; ${estText}]`);
+    log(`started ${declared(waited > 3000 ? ` after waiting ${fmtMin(waited)}` : '')}`);
 
-    const record = (exit, extra = {}) => addHistory({ at: new Date().toISOString(), project, dir, key, label, preset: entry.preset, est, estSource, ...(guess != null && guess !== est ? { guess } : {}), minutes: round1(clock.elapsed() / 60000), waited: round1(waited / 60000), exit, ...(cancelled ? { cancelled: true } : {}), ...(clock.slept ? { slept: round1(clock.slept / 60000) } : {}), ...extra }, cfg.historyMaxKB);
+    const record = (exit, extra = {}) => addHistory({ at: new Date().toISOString(), project, dir, key, label: entry.label, preset: presetText(entry, cfg), est: entry.est, estSource: entry.estSource, ...(entry.estBefore != null && entry.estBefore !== entry.est ? { estBefore: entry.estBefore } : {}), ...(unusedGuess != null ? { guess } : {}), minutes: round1(clock.elapsed() / 60000), waited: round1(waited / 60000), exit, ...(cancelled ? { cancelled: true } : {}), ...(clock.slept ? { slept: round1(clock.slept / 60000) } : {}), ...extra }, cfg.historyMaxKB);
     const job = {
-        id, label, clock, env: { ...process.env, LOADGATE_HELD: id }, limit: () => timeout, leave, cancelText,
+        id, get label() { return entry.label; }, clock, env: { ...process.env, LOADGATE_HELD: id }, limit: () => entry.timeout, leave, cancelText,
         started(pid) { childPid = pid; untilSaved(st => { const me = st.entries.find(e => e.id === id); if (me) me.childPid = pid; }); },
         // Called every tick: keeps the entry and the keeper up to date, and returns the exit code to stop with once the run is
-        // cancelled or past its limit, which `set` may have moved; 0 while it may go on.
+        // cancelled or past its limit; 0 while it may go on.
         over() {
             clock.tick();
             const st = skipBusy(readState), me = st?.entries.find(e => e.id === id);
-            timeout = me?.timeout ?? timeout;
+            follow(me);
             cancelled = me?.cancelled ?? null;
             if (me && (me.slept !== clock.slept || (!keeperLives(st) && keepAwakeOn()))) {
                 skipBusy(() => withState(s => { const e = s.entries.find(x => x.id === id); if (e) e.slept = clock.slept; ensureKeeper(s); }));
             }
             clock.tick(60000);
-            return cancelled ? EXIT_CANCELLED : clock.elapsed() > timeout * 60000 ? EXIT_STOPPED : 0;
+            return cancelled ? EXIT_CANCELLED : clock.elapsed() > entry.timeout * 60000 ? EXIT_STOPPED : 0;
         },
         finish(exit) {
             clock.tick();
-            const spoiled = clock.slept > 0 && demand.exclusive;
+            const spoiled = clock.slept > 0 && entry.demand.exclusive;
             if (spoiled && exit === 0) exit = EXIT_SLEPT;
             leave(); record(exit);
-            if (clock.slept) log(`the machine slept for ${fmtMin(clock.slept)} during "${label}"${spoiled ? '; its measurements are worthless, run it again' : ', not counted in its time'}`);
-            log(`done "${label}" in ${fmtMin(clock.elapsed())}, exit ${exit}`);
+            if (clock.slept) log(`the machine slept for ${fmtMin(clock.slept)} during "${entry.label}"${spoiled ? '; its measurements are worthless, run it again' : ', not counted in its time'}`);
+            log(`done "${entry.label}" in ${fmtMin(clock.elapsed())}, exit ${exit}`);
             return exit;
         },
-        async release(kind) { await untilSaved(remove); record(0, { until: kind }); },
+        async release(kind) { follow(await untilSaved(remove)); record(0, { until: kind }); },
         failed(exit, kind) { leave(); record(exit, { until: kind }); },
     };
     if (opts.until) return runUntil(opts, rest, job);
@@ -813,30 +858,61 @@ async function runUntil(opts, words, job) {
 }
 
 // ---------- set, cancel, status, history, config ----------
+// The fields `set` and the page may change.
+const EDITABLE = ['label', 'preset', 'demand', 'est', 'estSource', 'estBefore', 'timeout', 'derivedTimeout', 'priority', 'passOvers'];
+// What the options or page fields in `given` change about a request's declared values and its stop limit.
+function declaredChange(given, cfg) {
+    const out = {};
+    if (['as', ...RES].some(k => k in given)) out.figures = givenDemand(given, cfg);
+    if (out.figures?.exclusive) throw new Invalid(`preset "${given.as}" is exclusive, and a queued request can't become that`);
+    if ('as' in given) out.preset = given.as;
+    for (const k of ['est', 'timeout']) if (k in given) out[k] = toMinutes(given[k], k);
+    if ('label' in given) out.label = String(given.label ?? '');
+    return out;
+}
+function applyChange(e, { figures, label, est, ...rest }, cfg) {
+    if (figures) e.demand = { ...e.demand, ...figures };
+    if (label !== undefined) e.label = labelText(label, e.command);
+    if (est !== undefined) {
+        const derived = limitDerived(e, cfg), limit = stopAfter(est, cfg);
+        if (e.estBefore === undefined) e.estBefore = e.est;
+        e.est = est; e.estSource = 'set';
+        // Work that already runs never gets less time than it was given.
+        if (derived) e.timeout = e.derivedTimeout = e.state === 'running' ? Math.max(e.timeout, limit) : limit;
+    }
+    if ('timeout' in rest) e.derivedTimeout = null;
+    Object.assign(e, rest);
+}
 // Applies `change` to requests `ids`, each of which rereads its entry on its next tick, and returns them as `found`; or
 // returns an `error`, with nothing changed. Another session's requests need `any`.
-function changeRequests(st, ids, change, isMine, any) {
+function changeRequests(st, ids, change, isMine, any, cfg) {
     const found = ids.map(id => st.entries.find(e => e.id === id));
     for (const [i, e] of found.entries()) {
         if (!e) return { error: `no request ${ids[i]} in the queue` };
-        if (('priority' in change || 'passOvers' in change) && e.state !== 'waiting') return { error: `"${e.label}" is already running; only its stop limit can change` };
+        if (('priority' in change || 'passOvers' in change) && e.state !== 'waiting') return { error: `"${e.label}" is already running; its priority and pass-overs can't change any more` };
         if (!any && !isMine(e)) return { error: `"${e.label}" was queued by another session; only with --any, when the user asks for it` };
         if (queuedByOldVersion(e) || ('timeout' in change && e.timeout === undefined) || (change.cancelled && !e.cancellable)) return { error: `"${e.label}" was queued by an older loadgate and can't be ${change.cancelled ? 'cancelled' : 'changed'}` };
+        if (change.figures && e.demand.exclusive) return { error: `"${e.label}" is exclusive, so it has no preset or figures to change` };
     }
-    for (const e of found) Object.assign(e, change, change.cancelled ? { cancelled: isMine(e) ? 'session' : 'user' } : {});
+    for (const e of found) {
+        if (change.cancelled) e.cancelled = isMine(e) ? 'session' : 'user';
+        else applyChange(e, change, cfg);
+    }
     return { found };
 }
 function cmdSet(argv) {
-    const { opts, pos } = parseArgs(argv, ['any']);
-    const change = queueOptions(opts), timeout = minutesOption(opts, 'timeout');
-    if (timeout != null) change.timeout = timeout;
-    if (!pos.length || !Object.keys(change).length) die('usage: set <id>... [--priority <n>] [--pass-overs <n>|null] [--timeout <min>] [--any]');
+    const { opts, pos } = parseArgs(argv, ['any', 'exclusive']);
+    if (opts.exclusive) die("--exclusive can't be changed once a request is queued");
+    const unknown = Object.keys(opts).find(k => !['set', 'any', 'as', ...RES, 'est', 'label', 'priority', 'pass-overs', 'timeout'].includes(k));
+    if (unknown) die(`set has no option --${unknown}`);
     const cfg = loadConfig(), isMine = ownership();
+    const change = { ...queueOptions(opts), ...declaredChange(opts, cfg) };
+    if (!pos.length || !Object.keys(change).length) die('usage: set <id>... [--as <preset>] [--cpu <%>] [--ram <GB>] [--gpu <%>] [--disk <%>] [--est <min>] [--label <text>] [--priority <n>] [--pass-overs <n>|null] [--timeout <min>] [--any]');
     const out = withState(st => {
-        const { found, error } = changeRequests(st, pos, change, isMine, opts.any);
+        const { found, error } = changeRequests(st, pos, change, isMine, opts.any, cfg);
         if (error) return { error };
         const queue = order(st);
-        return { lines: found.map(e => `${e.id} "${e.label}": ${e.state === 'running' ? `running, stops at ${clock(stopsAt(e))}` : `#${queue.indexOf(e) + 1} of ${queue.length}, priority ${e.priority}, ${passedText(e, cfg)}${timeout != null ? `, stopped ${timeout}m after its start` : ''}`}`) };
+        return { lines: found.map(e => `${e.id} "${e.label}" [${demandText(e.demand)}; ${estText(e)}]: ${e.state === 'running' ? `running${e.timeout ? `, stops at ${clock(stopsAt(e))}` : ''}` : `#${queue.indexOf(e) + 1} of ${queue.length}, priority ${e.priority}, ${passedText(e, cfg)}${'timeout' in change || 'est' in change ? `, stopped ${e.timeout}m after its start` : ''}`}`) };
     });
     if (out.error) die(`${out.error}; nothing changed`);
     console.log(out.lines.join('\n'));
@@ -854,7 +930,7 @@ function cmdCancel(argv) {
     console.log(out.lines.join('\n'));
 }
 const passedText = (e, cfg) => `passed over ${e.passedOver}/${Number.isFinite(passLimit(e, cfg)) ? passLimit(e, cfg) : 'unlimited'}`;
-const typeText = e => e.priority ? `${e.preset}, priority ${e.priority}` : e.preset;
+const typeText = (e, cfg) => `${presetText(e, cfg)}${e.priority ? `, priority ${e.priority}` : ''}`;
 async function cmdStatus(argv) {
     const { opts } = parseArgs(argv, ['mine', 'json']);
     const cfg = loadConfig();
@@ -889,11 +965,11 @@ async function cmdStatus(argv) {
     const ownText = e => `"${e.label}" ${e.state === 'running' ? 'running' : `#${queue.indexOf(e) + 1} of ${queue.length}, ${startText(e)}`}, ${endText(e)}`;
     console.log(capacityLine);
     for (const e of entries.filter(x => x.state === 'running')) {
-        console.log(`${mark(e)}running  ${e.id} "${e.label}" [${e.preset}] ${fmtMin(elapsed(e))} of ~${e.est ?? '?'}m (${e.estSource}), ${endText(e)} in ${where(e)}`);
+        console.log(`${mark(e)}running  ${e.id} "${e.label}" [${presetText(e, cfg)}] ${fmtMin(elapsed(e))} of ~${e.est ?? '?'}m (${e.estSource}), ${endText(e)} in ${where(e)}`);
     }
     for (const e of queue.filter(x => entries.includes(x))) {
         const why = waitReason(e, st, cfg, liveLoad);
-        console.log(`${mark(e)}waiting  ${e.id} #${queue.indexOf(e) + 1} "${e.label}" [${typeText(e)}] waited ${fmtMin(elapsed(e))}, ${startText(e)}, ${endText(e)}, ${passedText(e, cfg)}${why ? `; ${why}` : ''} in ${where(e)}`);
+        console.log(`${mark(e)}waiting  ${e.id} #${queue.indexOf(e) + 1} "${e.label}" [${typeText(e, cfg)}] waited ${fmtMin(elapsed(e))}, ${startText(e)}, ${endText(e)}, ${passedText(e, cfg)}${why ? `; ${why}` : ''} in ${where(e)}`);
     }
     if (!entries.length) { console.log(opts.mine ? `nothing gated from ${whose}` : 'nothing gated is running or waiting'); return; }
     console.log(`from ${whose}${own.length ? ' (marked >)' : ''}: ${own.map(ownText).join('; ') || 'nothing'}`);
@@ -985,17 +1061,21 @@ async function pageServer() {
     }
 }
 // Applies a change made on the page, by the user, so to any session's request. Returns what is wrong with it, or null.
-function pageChange({ id, running: shownRunning, cancel, priority, passOvers, timeout }) {
+function pageChange({ id, running: shownRunning, cancel, priority, passOvers, ...given }) {
     if (priority !== undefined && !Number.isSafeInteger(priority)) return 'the priority must be a whole number';
     if (passOvers !== undefined && !validPassOvers(passOvers)) return 'pass-overs must be a whole number from 0, or empty for unlimited';
-    if (timeout !== undefined && !(Number.isFinite(timeout) && timeout > 0)) return 'the stop limit must be more than 0 minutes';
-    const change = cancel ? { cancelled: true } : Object.fromEntries(Object.entries({ priority, passOvers, timeout }).filter(([, v]) => v !== undefined));
+    const cfg = loadConfig();
+    let change = { cancelled: true };
+    if (!cancel) {
+        try { change = { ...(priority !== undefined && { priority }), ...(passOvers !== undefined && { passOvers }), ...declaredChange(given, cfg) }; }
+        catch (e) { if (e instanceof Invalid) return e.message; throw e; }
+    }
     if (!Object.keys(change).length) return 'nothing to change';
     return withState(st => {
         // Stopping running work is confirmed on the page first, so it must have been shown as running.
         const e = st.entries.find(x => x.id === id);
         if (cancel && e?.state === 'running' && !shownRunning) return `"${e.label}" has just started; nothing was cancelled`;
-        return changeRequests(st, [id], change, () => false, true).error ?? null;
+        return changeRequests(st, [id], change, () => false, true, cfg).error ?? null;
     });
 }
 // What the page shows; no commands or session ids.
@@ -1013,6 +1093,7 @@ function pageData(meter, recent) {
     }
     return {
         now: now(), awake: awakeText(st, cfg), recent: recent.rows,
+        presets: Object.fromEntries(Object.entries(cfg.presets).filter(([, p]) => !p.exclusive).map(([name, p]) => [name, Object.fromEntries(RES.map(r => [r, Math.min(p[r], cfg.capacity[r])]))])),
         load: RES.map(r => ({
             name: r, capacity: cfg.capacity[r], declared: round1(running(st).reduce((s, e) => s + (e.demand[r] ?? 0), 0)),
             inUse: inUse[r], total: r === 'ram' ? totalRam : 100,
@@ -1020,9 +1101,10 @@ function pageData(meter, recent) {
         entries: [...running(st), ...queue].map(e => {
             const f = fc.get(e.id), run = e.state === 'running';
             return {
-                id: e.id, label: e.label, running: run, type: typeText(e), demand: demandText(e.demand), folder: basename(e.cwd),
+                id: e.id, label: e.label, running: run, type: typeText(e, cfg), demand: demandText(e.demand), folder: basename(e.cwd),
                 elapsed: elapsed(e), est: e.est ?? null, start: f.at, startUnknown: f.unknown, end: f.end, endUnknown: f.endUnknown,
                 priority: e.priority ?? 0, passOvers: e.passOvers ?? null, passedOver: e.passedOver ?? 0, timeout: e.timeout ?? null, cancelled: !!e.cancelled,
+                exclusive: !!e.demand.exclusive, as: e.preset, ...Object.fromEntries(RES.map(r => [r, e.demand[r]])),
                 ...(run ? { stops: e.timeout ? stopsAt(e) : null } : { position: queue.indexOf(e) + 1, why: waitReason(e, st, cfg, live, true), passed: passedText(e, cfg) }),
             };
         }),
@@ -1038,7 +1120,7 @@ function cmdHistory(argv) {
     if (text) rows = rows.filter(h => `${h.label} ${h.key} ${h.dir ?? ''}`.toLowerCase().includes(text));
     rows = rows.slice(-limit);
     if (!rows.length) { console.log('no matching runs'); return; }
-    for (const h of rows) console.log(`${h.at.slice(0, 16).replace('T', ' ')} "${h.label}" [${h.preset}] ${h.minutes}m (est ${h.est ?? '-'}m${h.estSource ? ` from ${h.estSource}` : ''}${h.guess != null ? `, guessed ${h.guess}m` : ''}), waited ${h.waited}m, exit ${h.exit}${h.cancelled ? ' (cancelled)' : h.exit === EXIT_STOPPED ? ' (stopped)' : ''}${h.slept ? `, slept ${h.slept}m` : ''}${h.until ? `, until ${h.until}` : ''}${h.dir ? `, in ${h.dir}` : ''}`);
+    for (const h of rows) console.log(`${h.at.slice(0, 16).replace('T', ' ')} "${h.label}" [${h.preset}] ${h.minutes}m (est ${h.est ?? '-'}m${h.estSource ? ` from ${h.estSource}` : ''}${h.estBefore != null ? `, was ${h.estBefore}m` : ''}${h.guess != null ? `, guessed ${h.guess}m` : ''}), waited ${h.waited}m, exit ${h.exit}${h.cancelled ? ' (cancelled)' : h.exit === EXIT_STOPPED ? ' (stopped)' : ''}${h.slept ? `, slept ${h.slept}m` : ''}${h.until ? `, until ${h.until}` : ''}${h.dir ? `, in ${h.dir}` : ''}`);
 }
 
 function cmdConfig(argv) {
@@ -1073,4 +1155,4 @@ try {
     else if (cmd === '_page') await pageServer();
     else if (cmd === '_host') hostParent(args);
     else die('usage: loadgate.mjs run|set|cancel|status|page|history|config (see the header of this file)');
-} catch (e) { die(e instanceof Busy ? e.message : e.stack ?? String(e), 1); }
+} catch (e) { die(e instanceof Busy || e instanceof Invalid ? e.message : e.stack ?? String(e), e instanceof Invalid ? 2 : 1); }

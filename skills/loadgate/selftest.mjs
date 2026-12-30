@@ -1,5 +1,5 @@
 // Self-test for loadgate.mjs: how the queue survives a state file that other programs hold, damage or leave behind,
-// who goes first (priorities, pass-over limits, short jobs passing blocked ones, `set`), cancelling, presets, estimates from history, runs inside gated runs, the stop limit, machine sleep, and the live page.
+// who goes first (priorities, pass-over limits, short jobs passing blocked ones, `set`), corrected figures, estimates and labels, cancelling, presets, estimates from history, runs inside gated runs, the stop limit, machine sleep, and the live page.
 //   node <loadgate skill folder>/selftest.mjs [<other loadgate.mjs to test> [<text in the names of the tests to run>]]
 // Uses its own temporary SKILLBELLE_HOME, so the real queue isn't touched. Takes about five minutes; exit code 0 when all pass.
 // The tests that hold a file open need Windows, where an open file blocks its replacement; elsewhere they're skipped.
@@ -70,6 +70,9 @@ function machine() {
             await until(`${label} queued`, () => entries().some(e => e.label === label));
             return r;
         },
+        // As `queue`, but demands only declared GPU load, so what else runs on this machine can't hold it back.
+        gpu(label, ms, gpu, opts = [], noEst = false) { return this.queue(label, ms, [...opts, '--gpu', String(gpu), '--disk', '0'], 0, noEst); },
+        entry: label => entries().find(e => e.label === label),
         // The labels in the order they started, from the history of finished runs.
         order: () => readFileSync(join(dir, 'history.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l)).map(h => [h.label, Date.parse(h.at)]).sort((a, b) => a[1] - b[1]).map(x => x[0]).join(' '),
         history: () => readFileSync(join(dir, 'history.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l)),
@@ -181,8 +184,7 @@ const tests = {
         check(await big.exit === 0 && await a.exit === 0, 'a or big died');
     },
     async 'short jobs: pass a blocked one when they end before it can start, without a pass-over'(m) {
-        // Declared GPU load, so what else runs on this machine can't hold anything back.
-        const queue = (label, ms, gpu, opts = [], noEst = false) => m.queue(label, ms, [...opts, '--gpu', String(gpu), '--disk', '0'], 1, noEst);
+        const queue = (...args) => m.gpu(...args);
         const a = await queue('a', null, 50, ['--est', '10']);
         await until('a started', a.started);
         const b = await queue('b', null, 45, ['--est', '3']);
@@ -227,6 +229,112 @@ const tests = {
         m.end('a');
         for (const r of [a, b, c]) check(await r.exit === 0, `died: ${r.err}`);
         check(m.order() === 'a c b', `ran as: ${m.order()}`);
+    },
+    async 'set figures: a waiting request starts once its own, or that of running work, is lowered'(m) {
+        const a = await m.gpu('a', null, 60);
+        await until('a started', a.started);
+        const b = await m.gpu('b', null, 50), c = await m.gpu('c', 0, 80);
+        await sleep(5000);
+        check(!b.started() && !c.started(), 'one started beside a');
+        const own = m.gate(['set', m.id('b'), '--gpu', '5']);
+        check(own.code === 0 && own.out.includes('gpu 5 disk 0'), own.out);
+        await until('b started', b.started);
+        check(!c.started(), 'c started beside a');
+        check(m.gate(['set', m.id('a'), '--gpu', '10']).code === 0, 'a running request was refused');
+        check(await c.exit === 0 && m.labels() === 'a running, b running', `c: ${c.err}, left: ${m.labels()}`);
+        m.end('a'); m.end('b');
+        check(await a.exit === 0 && await b.exit === 0, 'a or b died');
+    },
+    async 'set figures: a raised one holds its request back, which keeps its place'(m) {
+        const a = await m.gpu('a', null, 60);
+        await until('a started', a.started);
+        const b = await m.gpu('b', 0, 50), c = await m.gpu('c', 0, 80);
+        const raised = m.gate(['set', m.id('b'), '--gpu', '90', '--label', 'b2']);
+        check(raised.code === 0 && raised.out.includes('"b2"') && raised.out.includes('#1 of 2'), raised.out);
+        check(m.gate(['set', m.id('a'), '--gpu', '40']).code === 0, 'a was not lowered');
+        await sleep(6000);
+        check(!b.started() && !c.started(), 'b started on its old figure, or c passed the machine\'s capacity');
+        check(m.gate(['set', m.id('a'), '--gpu', '100']).code === 0, 'a was not raised');
+        await sleep(3000);
+        check(m.labels() === 'a running, b2 waiting, c waiting', `raising a running figure changed: ${m.labels()}`);
+        m.end('a');
+        for (const r of [a, b, c]) check(await r.exit === 0, `died: ${r.err}`);
+        check(m.order() === 'a b2 c', `ran as: ${m.order()}`);
+    },
+    async 'set figures: a preset with an override, the capacity, and what is refused'(m) {
+        writeFileSync(join(m.dir, 'config.json'), JSON.stringify({ settleSeconds: 0, keepAwake: false, capacity: { ram: 8 } }));
+        const a = await m.gpu('a', null, 90);
+        await until('a started', a.started);
+        await m.gpu('b', 0, 90); await m.gpu('c', 0, 90); await m.gpu('x', 0, 90, ['--exclusive']);
+        const [ia, b, c, x] = ['a', 'b', 'c', 'x'].map(m.id), demand = label => { const { cpu, ram, gpu, disk } = m.entry(label).demand; return [cpu, ram, gpu, disk].join(); };
+        check(m.gate(['set', b, '--as', 'high', '--gpu', '95']).code === 0 && demand('b') === '75,2.5,95,30' && m.entry('b').preset === 'high', demand('b'));
+        check(m.gate(['status']).out.includes('"b" [high, gpu 95]'), `status: ${m.gate(['status']).out}`);
+        check(m.gate(['set', b, '--gpu', '0']).code === 0 && demand('b') === '75,2.5,0,30', `a single figure: ${demand('b')}`);
+        check(m.gate(['set', b, c, '--ram', '999', '--gpu', '300']).code === 0 && demand('b') === '75,8,100,30' && demand('c') === '0,8,100,0', `over the capacity: ${demand('b')} ${demand('c')}`);
+        const before = JSON.stringify(m.entries().map(({ slept, ...e }) => e));
+        for (const [args, text, session] of [[[b, '--gpu', 'x'], 'GPU must be a number from 0'], [[b, '--cpu', '-1'], 'CPU must be'], [[b, '--ram', ''], 'RAM must be'], [[b, '--disk'], 'disk must be'],
+            [[b, '--as', 'none'], 'unknown preset "none"; known: low'], [[b, '--as', 'timed'], 'is exclusive'], [[b, '--exclusive'], "can't be changed"], [[b, '--est', '0'], 'the estimate must be more than 0 minutes'],
+            [[b, '--gpuu', '5'], 'no option --gpuu'], [[b], 'usage'], [[b, x, '--gpu', '5'], '"x" is exclusive'], [[x, '--as', 'low'], '"x" is exclusive'], [[ia, '--gpu', '5', '--priority', '1'], 'already running'],
+            [[b, 'gone', '--gpu', '5'], 'no request gone'], [[b, '--gpu', '5'], 'another session', 'someone-else']]) {
+            const r = m.gate(['set', ...args], session);
+            check(r.code === 2 && r.out.includes(text), `${args.join(' ')}: ${r.code} ${r.out}`);
+        }
+        check(JSON.stringify(m.entries().map(({ slept, ...e }) => e)) === before, 'a refused change was applied');
+        check(m.gate(['set', b, '--gpu', '5', '--any'], 'someone-else').code === 0 && m.entry('b').demand.gpu === 5, '--any was refused');
+        check(m.gate(['set', x, '--est', '4', '--label', ' x  y ']).code === 0 && m.entry('x y').est === 4, 'an exclusive request kept its estimate or label');
+        check(m.gate(['set', x, '--label', '']).code === 0 && m.entries().find(e => e.id === x).label.length === 60, 'an empty label is not the command');
+        const bad = m.gate(['run', '--gpu', 'x', '--', process.execPath, '-e', '0']);
+        check(bad.code === 2 && bad.out.includes('GPU must be a number from 0'), `run: ${bad.out}`);
+    },
+    async 'set --est: moves the forecast, and the stop limit unless it was given; running work never gets less'(m) {
+        const a = await m.gpu('a', null, 90, ['--est', '10']);
+        await until('a started', a.started);
+        await m.gpu('b', 0, 90, ['--est', '5']); await m.gpu('c', 0, 90, ['--est', '5', '--timeout', '7']); await m.gpu('n', 0, 90, [], true);
+        const set = (label, ...args) => { const r = m.gate(['set', m.id(label), ...args]); check(r.code === 0, r.out); return r.out; };
+        const limits = () => ['a', 'b', 'c', 'n'].map(l => m.entry(l).timeout).join();
+        const startIn = label => JSON.parse(m.gate(['status', '--json']).out).entries.find(e => e.label === label).startIn;
+        check(limits() === '40,20,7,240' && startIn('b') > 8, `at first: ${limits()}, b in ${startIn('b')}`);
+        check(/est 10m from set.*stopped 40m after/.test(set('b', '--est', '10')), 'set does not show the estimate and the limit');
+        set('c', '--est', '10'); set('n', '--est', '1'); set('a', '--est', '3');
+        check(limits() === '40,40,7,11', `after set: ${limits()}`);
+        check(startIn('b') > 1.5 && startIn('b') <= 3 && Math.abs(startIn('c') - startIn('b') - 10) < 0.3, `starts: b ${startIn('b')}, c ${startIn('c')}`);
+        set('a', '--est', '20'); set('b', '--timeout', '9'); set('b', '--est', '30');
+        check(limits() === '80,9,7,11' && m.entry('b').estSource === 'set', `later: ${limits()}`);
+        check(/\(set\)/.test(m.gate(['status']).out), 'status does not say where the estimate is from');
+        set('b', '--est', '2', '--timeout', '6');
+        check(m.entry('b').timeout === 6, 'the given limit lost against the estimate');
+    },
+    async 'set --label and --est: in the log lines and the history, and later estimates ignore them'(m) {
+        const a = await m.gpu('a', null, 90);
+        await until('a started', a.started);
+        const b = await m.gpu('b', 0, 90, ['--est', '20']);
+        check(m.gate(['set', m.id('b'), '--label', 'b2', '--est', '2', '--gpu', '50']).code === 0, 'b was refused');
+        await until('b says so', () => /changed to "b2" \[cpu 0 ram 0.1 gpu 50 disk 0; est 2m from set\]/.test(b.err));
+        check(m.gate(['set', m.id('a'), '--label', 'a2']).code === 0, 'a was refused');
+        m.end('a');
+        check(await a.exit === 0 && await b.exit === 0, `a: ${a.err} b: ${b.err}`);
+        check(/done "a2"/.test(a.err), `a: ${a.err}`);
+        check(/started "b2".* \[cpu 0 ram 0.1 gpu 50 disk 0; est 2m from set\]/.test(b.err) && /done "b2"/.test(b.err) && b.err.match(/changed to/g).length === 1, `b: ${b.err}`);
+        const h = m.history().find(x => x.label === 'b2');
+        check(h.est === 2 && h.estSource === 'set' && h.estBefore === 20 && h.guess === undefined && h.preset === 'mid, cpu 0, ram 0.1, gpu 50, disk 0', `recorded: ${JSON.stringify(h)}`);
+        check(m.gate(['history', '--all']).out.includes('est 2m from set, was 20m'), m.gate(['history', '--all']).out);
+        const again = m.run('b', 0);
+        check(await again.exit === 0 && /est 0\.1m from 1 earlier run/.test(again.err), `later: ${again.err}`);
+    },
+    async 'set: changes requests of the version before it had figures'(m) {
+        const a = await m.gpu('a', null, 90);
+        await until('a started', a.started);
+        await m.gpu('b', 0, 90);
+        // Entries as that version wrote them, held by this process.
+        const st = JSON.parse(readFileSync(m.state, 'utf8')), { derivedTimeout, ...old } = st.entries.find(e => e.label === 'b');
+        st.entries.push({ ...old, id: 'old1', label: 'old1', pid: process.pid, est: 5, timeout: 20 }, { ...old, id: 'old2', label: 'old2', pid: process.pid, est: 5, timeout: 7 });
+        writeFileSync(m.state, JSON.stringify(st));
+        const r = m.gate(['set', 'old1', 'old2', '--as', 'low', '--gpu', '3', '--est', '10', '--label', 'new']);
+        check(r.code === 0, r.out);
+        const [e1, e2] = ['old1', 'old2'].map(id => m.entries().find(e => e.id === id));
+        check(e1 && e2, 'the old requests were lost; run again');
+        check(e1.demand.gpu === 3 && e1.demand.cpu === 20 && e1.est === 10 && e1.label === 'new' && e1.timeout === 40 && e2.timeout === 7, JSON.stringify([e1, e2]));
+        check(m.gate(['status']).out.includes('"new" [low, gpu 3]'), m.gate(['status']).out);
     },
     async 'cancel: drops a waiting request, stops a running one with its tree, and says who did it'(m) {
         const a = await m.queue('a', null), b = await m.queue('b', 0), c = await m.queue('c', 0);
@@ -433,6 +541,35 @@ const tests = {
         check(await post({ id: ids.b, running: false, cancel: true }) === '200 ok' && await b.exit === 77 && /by the user/.test(b.err), `b: ${b.err}`);
         check(await post({ id: ids.a, running: true, cancel: true }) === '200 ok' && await a.exit === 77, `a: ${a.err}`);
         check(await c.exit === 0, `c died: ${c.err}`);
+        process.kill(server);
+        await until('the server ended', () => !lives(server));
+    },
+    async 'page: changes figures, estimate and label, with the checks of set'(m) {
+        const a = await m.gpu('a', null, 60, ['--est', '10']);
+        await until('a started', a.started);
+        const b = await m.gpu('b', null, 50), x = await m.gpu('x', 0, 0, ['--exclusive']);
+        const url = /http:\/\/127\.0\.0\.1:\d+\//.exec(m.gate(['page']).out)[0], server = JSON.parse(readFileSync(m.state, 'utf8')).page.pid;
+        const data = () => fetch(`${url}data`).then(r => r.json()), shown = async id => (await data()).entries.find(e => e.id === id);
+        const post = body => new Promise((ok, fail) => {
+            const req = request(`${url}change`, { method: 'POST', headers: { Origin: url.slice(0, -1), 'Content-Type': 'application/json' } }, r => { let text = ''; r.on('data', d => { text += d; }); r.on('end', () => ok(`${r.statusCode} ${text}`)); });
+            req.on('error', fail);
+            req.end(JSON.stringify(body));
+        });
+        const ids = { a: m.id('a'), b: m.id('b'), x: m.id('x') }, before = JSON.stringify(m.entry('b').demand);
+        for (const [body, text] of [[{ id: ids.b, gpu: null }, 'GPU must be a number from 0'], [{ id: ids.b, cpu: '?' }, 'CPU must be'], [{ id: ids.b, est: null }, 'the estimate must be more than 0 minutes'], [{ id: ids.b, as: 'none' }, 'unknown preset'], [{ id: ids.x, gpu: 5 }, 'is exclusive']]) {
+            const r = await post(body);
+            check(r.startsWith('409') && r.includes(text), `${JSON.stringify(body)}: ${r}`);
+        }
+        check(JSON.stringify(m.entry('b').demand) === before, 'a refused change was applied');
+        const { presets } = await data();
+        check(presets.low.cpu === 20 && !('timed' in presets) && (await shown(ids.b)).gpu === 50, JSON.stringify(presets));
+        check(await post({ id: ids.a, est: 3, label: 'a2' }) === '200 ok' && m.entry('a2').timeout === 40, 'a running request was refused, or lost its limit');
+        check(await post({ id: ids.b, as: 'low', cpu: 0, ram: 0.1, gpu: 5, disk: 0, est: 4, label: 'b2' }) === '200 ok', 'a change was refused');
+        await until('b started', b.started);
+        const e = await shown(ids.b);
+        check(e.label === 'b2' && e.est === 4 && e.timeout === 16 && e.as === 'low' && e.type === 'low, cpu 0, ram 0.1, gpu 5, disk 0', JSON.stringify(e));
+        for (const n of ['a', 'b']) m.end(n);
+        for (const r of [a, b, x]) check(await r.exit === 0, `died: ${r.err}`);
         process.kill(server);
         await until('the server ended', () => !lives(server));
     },

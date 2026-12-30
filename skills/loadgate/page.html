@@ -54,13 +54,15 @@ button.edit::before { content: ''; display: block; width: 16px; height: 16px; ba
 tr:hover button.edit, button.edit:focus-visible { opacity: 1; }
 button.edit:hover { background: var(--track); color: var(--text); }
 @media (hover: none) { button.edit { opacity: 1; } }
-dialog { width: 400px; max-width: calc(100% - 24px); padding: 20px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); }
+dialog { width: 690px; max-width: calc(100% - 24px); padding: 20px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 dialog h2 { margin: 0; overflow-wrap: anywhere; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 0 28px; }
 .field { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .field[hidden] { display: none; }
-.field label { width: 84px; }
-.field input { width: 96px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); color: var(--text); font: inherit; }
+.field label { flex: none; width: 84px; }
+.field input, .field select { width: 96px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); color: var(--text); font: inherit; }
+.field #edit-label { flex: 1; min-width: 0; }
 dialog button { padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--text); font: inherit; cursor: pointer; }
 dialog button:hover { background: var(--track); }
 dialog button:disabled { opacity: .5; cursor: default; }
@@ -106,13 +108,24 @@ td.c-line { position: relative; }
     </div>
 </main>
 <dialog id="edit" aria-labelledby="edit-title">
-    <form>
+    <form novalidate>
         <h2 id="edit-title"></h2>
         <div id="edit-state" class="muted"></div>
-        <div class="field rank"><label for="edit-priority">Priority</label><input id="edit-priority" type="number" step="1" required>
+        <div class="columns"><div>
+        <div class="field"><label for="edit-label">Label</label><input id="edit-label" type="text" maxlength="60" autocomplete="off"></div>
+        <div class="field rank"><label for="edit-priority">Priority</label><input id="edit-priority" type="number" step="1">
             <button type="button" id="edit-first">First</button><button type="button" id="edit-last">Last</button></div>
         <div class="field rank"><label for="edit-pass">Pass-overs</label><input id="edit-pass" type="number" min="0" step="1" placeholder="unlimited"><span id="edit-passed" class="muted"></span></div>
+        <div class="field"><label for="edit-est">Estimate</label><input id="edit-est" type="number" min="0" step="any" placeholder="none"><span class="muted">minutes</span></div>
         <div class="field"><label for="edit-timeout">Stop after</label><input id="edit-timeout" type="number" min="0" step="any"><span class="muted">minutes</span></div>
+        </div><div>
+        <div class="field demand"><label for="edit-as">Preset</label><select id="edit-as"></select></div>
+        <div class="field demand"><label for="edit-cpu">CPU</label><input id="edit-cpu" type="number" min="0" step="any"><span class="muted">%</span></div>
+        <div class="field demand"><label for="edit-ram">RAM</label><input id="edit-ram" type="number" min="0" step="any"><span class="muted">GB</span></div>
+        <div class="field demand"><label for="edit-gpu">GPU</label><input id="edit-gpu" type="number" min="0" step="any"><span class="muted">%</span></div>
+        <div class="field demand"><label for="edit-disk">Disk</label><input id="edit-disk" type="number" min="0" step="any"><span class="muted">%</span></div>
+        <div class="field muted" id="edit-exclusive">Exclusive: nothing runs beside it.</div>
+        </div></div>
         <div id="edit-error" role="alert"></div>
         <div class="actions"><button type="button" id="edit-cancel"></button><button type="button" id="edit-close">Close</button><button id="edit-save">Save</button></div>
     </form>
@@ -221,13 +234,17 @@ function renderRecent(d) {
 }
 
 // The dialog that edits one request. It stays outside the queue, so updates leave it alone.
-const FIELDS = { priority: $('edit-priority'), passOvers: $('edit-pass'), timeout: $('edit-timeout') };
-let queue = [], editing = null, shown = {}, confirming = false;   // `shown`: each field's last value from the queue
+const FIGURES = { cpu: $('edit-cpu'), ram: $('edit-ram'), gpu: $('edit-gpu'), disk: $('edit-disk') };
+const FIELDS = { label: $('edit-label'), priority: $('edit-priority'), passOvers: $('edit-pass'), est: $('edit-est'), timeout: $('edit-timeout'), as: $('edit-as'), ...FIGURES };
+let queue = [], presets = {}, editing = null, shown = {}, confirming = false;   // `shown`: each field's last value from the queue
+// A preset of an earlier version isn't offered, but a request can still have it.
+const setPresets = current => FIELDS.as.replaceChildren(...[...new Set([...Object.keys(presets), current])].map(name => h('option', {}, name)));
 const editError = text => { $('edit-error').textContent = text; };
 function openEdit(id) {
     const e = queue.find(x => x.id === id);
     if (!e) return;
     editing = e; confirming = false;
+    setPresets(e.as);
     for (const [k, input] of Object.entries(FIELDS)) input.value = shown[k] = String(e[k] ?? '');
     $('edit-title').textContent = e.label;
     editError('');
@@ -243,13 +260,16 @@ function updateEdit() {
     editing = e;
     for (const [k, input] of Object.entries(FIELDS)) {
         const value = String(e[k] ?? '');
-        if (value !== shown[k] && input.value === shown[k]) input.value = value;
+        if (value !== shown[k] && input.value === shown[k]) { if (k === 'as') setPresets(value); input.value = value; }
         shown[k] = value;
     }
     $('edit-state').textContent = e.running ? `Running for ${span(e.elapsed)}` : `Waiting, #${e.position}`;
     $('edit-passed').textContent = `${e.passedOver} used`;
     document.querySelectorAll('.rank').forEach(el => { el.hidden = e.running; });
     FIELDS.priority.disabled = FIELDS.passOvers.disabled = e.running;
+    document.querySelectorAll('.demand').forEach(el => { el.hidden = e.exclusive; });
+    for (const input of [FIELDS.as, ...Object.values(FIGURES)]) input.disabled = e.exclusive;
+    $('edit-exclusive').hidden = !e.exclusive;
     $('edit-cancel').textContent = !e.running ? 'Cancel request' : confirming ? 'Stop it now?' : 'Stop';
 }
 async function sendEdit(change) {
@@ -266,6 +286,10 @@ $('queue').addEventListener('click', ev => {
 });
 $('edit').addEventListener('close', () => { editing = null; });
 $('edit').addEventListener('input', () => editError(''));
+FIELDS.as.addEventListener('change', () => {
+    const figures = presets[FIELDS.as.value] ?? editing;
+    for (const [r, input] of Object.entries(FIGURES)) input.value = figures[r];
+});
 $('edit-close').addEventListener('click', () => $('edit').close());
 // Above, or below, every other waiting request; no change when it is there already.
 for (const [button, sign] of [['edit-first', 1], ['edit-last', -1]]) {
@@ -281,9 +305,13 @@ $('edit-cancel').addEventListener('click', () => {
 $('edit').querySelector('form').addEventListener('submit', ev => {
     ev.preventDefault();
     const change = {};
-    for (const [k, input] of Object.entries(FIELDS)) if (!input.disabled && input.value !== shown[k]) change[k] = input.value === '' ? null : Number(input.value);
+    // What isn't a number goes as text, so loadgate says what is wrong with it.
+    const typed = input => input.validity.badInput ? '?' : input.type !== 'number' ? input.value : input.value === '' ? null : Number(input.value);
+    for (const [k, input] of Object.entries(FIELDS)) if (!input.disabled && (input.value !== shown[k] || input.validity.badInput)) change[k] = typed(input);
+    // A new preset sets all four figures, so those in the form go with it.
+    if ('as' in change) for (const [r, input] of Object.entries(FIGURES)) change[r] = typed(input);
     if (!Object.keys(change).length) { $('edit').close(); return; }
-    if (editing.running && change.timeout * 60000 <= editing.elapsed) { editError(`It has already run ${span(editing.elapsed)}. To end it, use Stop.`); return; }
+    if (editing.running && change.timeout > 0 && change.timeout * 60000 <= editing.elapsed) { editError(`It has already run ${span(editing.elapsed)}. To end it, use Stop.`); return; }
     sendEdit(change);
 });
 
@@ -309,7 +337,7 @@ async function poll() {
         $('summary').textContent = `${run} running, ${wait} waiting`;
         document.title = `${run} running, ${wait} waiting - Loadgate`;
         $('awake').textContent = `Machine ${d.awake}`;
-        queue = d.entries;
+        queue = d.entries; presets = d.presets;
         renderLoad(d); renderQueue(d); renderRecent(d); updateEdit();
         lastOk = Date.now();
         $('link').className = 'muted';

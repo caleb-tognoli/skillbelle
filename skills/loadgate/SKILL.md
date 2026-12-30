@@ -47,9 +47,15 @@ While anything gated runs or waits, and for a minute after, loadgate keeps a mac
 
 ## The queue
 
-When the user invokes this skill without arguments or asks about the queue, run `page` and reply with the printed link and summary. It's a live page of the queue, where the user can also re-rank, limit and cancel requests, for browsers on this machine only; its server ends by itself an hour after the page was last open. If the user's browser is on another machine, run `status` and put the queue in your reply instead. Otherwise run `status --mine` only before you report a wait, not in a loop. `>` marks this session's requests; `+` after a time means it may be later.
+When the user invokes this skill without arguments or asks about the queue, run `page` and reply with the printed link and summary. It's a live page of the queue, where the user can also change and cancel requests, for browsers on this machine only; its server ends by itself an hour after the page was last open. If the user's browser is on another machine, run `status` and put the queue in your reply instead. Otherwise run `status --mine` only before you report a wait, not in a loop. `>` marks this session's requests; `+` after a time means it may be later.
 
-`set <id>... --priority <n> --pass-overs <n>|null` re-ranks this session's waiting requests (ids are in `status`); `--timeout <min>` moves the stop limit, also of a running one. `cancel <id>...` drops waiting requests and stops running ones. Add `--any` to either for another session's only when the user asks.
+`set <id>...` changes this session's requests (ids are in `status`), which keep their place:
+
+- **When a figure, estimate or label turns out wrong, correct it with `set` instead of queueing again**, waiting or running: `--as`, `--cpu`, `--ram`, `--gpu`, `--disk`, `--est`, `--label` as in `run`. `--as` resets all four figures; exclusive requests have none. An estimate set here wins over earlier runs and counts from the start of the run; the stop limit follows it unless `--timeout` was given, but never drops for running work.
+- `--priority <n> --pass-overs <n>|null` re-ranks waiting ones.
+- `--timeout <min>` moves the stop limit.
+
+`cancel <id>...` drops waiting requests and stops running ones. Add `--any` to either for another session's only when the user asks.
 
 ## Machine config
 
