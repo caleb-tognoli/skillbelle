@@ -87,7 +87,7 @@ Ask in plain text whether to merge (a blocking question would hold up other batc
 
 ## Clean up a worker
 
-1. Send: `[CLEANUP] Run the cleanup skill now with "--from-parent". Your branch is merged into <integration>. Clean up everything you and your sub-sessions created, send me a short report of what you removed and skipped tagged [CLEANED], then archive yourself.`
+1. Send: `[CLEANUP] Run the cleanup skill now with "from-parent". Your branch is merged into <integration>. Clean up everything you and your sub-sessions created, send me a short report of what you removed and skipped tagged [CLEANED], then archive yourself.`
 2. Loose ends it sends as `[BLOCKED]`: decide where the plan or the user's answers settle it, else ask: fix it there (then test and merge again), file it on the backlog, or drop it.
 3. On `[CLEANED]` (or if its turn ends without one, read its last message): ask the user about artifacts it was unsure of, and update the ledger. Only if it's idle and still not archived, archive it and run `node "<cleanup skill's folder>/cleanup.mjs" remove --worktree <its worktree> --branch <its branch>` (not if a live session shares the worktree).
 

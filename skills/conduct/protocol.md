@@ -15,7 +15,7 @@ Every message starts with one of these tags and goes to the other session by its
 | `[ISSUES rN]` | conductor | Numbered problems; `(from user)` marks the user's. |
 | `[SYNC]` / `[SYNCED]` | conductor / worker | Merge the integration branch in and re-test / the new sha and results. |
 | `[BLOCKED]` | worker | Needs a decision, or something outside its batch. |
-| `[CLEANUP]` / `[CLEANED]` | conductor / worker | Branch merged, run `cleanup --from-parent` / its report. |
+| `[CLEANUP]` / `[CLEANED]` | conductor / worker | Branch merged, run `cleanup from-parent` / its report. |
 
 Comments and issues are numbered `rN.1`, `rN.2`, …; ones the user gives in a worker session `u.1`, `u.2`, ….
 

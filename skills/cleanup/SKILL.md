@@ -9,14 +9,14 @@ compatibility: git 2.38+ and Node.js 18+.
 After this, nothing the session created is left except what the user wants to keep: landed or pushed commits, pull requests, deliverables.
 
 Options:
-- `--force`: don't ask about uncommitted changes or unlanded commits; discard them.
-- `--from-parent`: the session that started this one asked. Loose ends and doubts go to it instead of the user, and so does your closing line.
+- `force`: don't ask about uncommitted changes or unlanded commits; discard them.
+- `from-parent`: the session that started this one asked. Loose ends and doubts go to it instead of the user, and so does your closing line.
 
 ## Ground rules
 
 - **Only remove or stop what THIS session created and no other session may be using**, going by its history. If you can't tell, leave it and say so when you close.
 - Never touch the user's own terminals, the base branch, files from before the session, shared or production databases, or anything in the skillbelle folder (`$SKILLBELLE_HOME`, else `~/skillbelle/`).
-- What can't be recovered and isn't clearly throwaway needs one confirmation, everything batched into a single question, unless `--force`.
+- What can't be recovered and isn't clearly throwaway needs one confirmation, everything batched into a single question, unless `force`.
 
 `cleanup.mjs` in this skill's folder finds and removes things; you decide what is the session's own.
 
@@ -35,7 +35,7 @@ Now ask yourself: **is there still something to do in this session?** Deferred w
 
 ## 2. Sub-sessions
 
-Only if this session started other sessions. Skip ones that were handed over to the user or are already archived; name remote ones that can't report back when you close. Stop each remaining child if it's busy, and send it: `Run the cleanup skill now with "--from-parent"<, "--force">. Clean up everything you and your own sub-sessions created, send me your closing line, then archive yourself.` Carry on meanwhile; don't poll.
+Only if this session started other sessions. Skip ones that were handed over to the user or are already archived; name remote ones that can't report back when you close. Stop each remaining child if it's busy, and send it: `Run the cleanup skill now with "from-parent"<, "force">. Clean up everything you and your own sub-sessions created, send me your closing line, then archive yourself.` Carry on meanwhile; don't poll.
 
 ## 3. Save what the session learned
 
@@ -52,7 +52,7 @@ If the project keeps its knowledge for agents in the repository (you know from i
 
 ## 4. Remove
 
-By hand, whatever the session created that the script can't: background jobs, previews and browser tabs, terminals, scheduled tasks, containers with their volumes and networks, test databases (only ones whose creation is in your history), throwaway projects outside the temp folder, debug edits in other checkouts (`git restore` those exact files). Published artifacts: delete the clearly throwaway ones; if in doubt, ask (or list them for the parent), even with `--force`.
+By hand, whatever the session created that the script can't: background jobs, previews and browser tabs, terminals, scheduled tasks, containers with their volumes and networks, test databases (only ones whose creation is in your history), throwaway projects outside the temp folder, debug edits in other checkouts (`git restore` those exact files). Published artifacts: delete the clearly throwaway ones; if in doubt, ask (or list them for the parent), even with `force`.
 
 Wait for any children first: say which ones and stop; resume when they report. Archive one that reported but didn't archive itself, then `cleanup.mjs remove --worktree <its folder> --branch <its branch>`, unless a live session shares that worktree.
 
@@ -71,6 +71,6 @@ node "<skill>/cleanup.mjs" finish [--kill <pid>,…] [--delete <path>]… [--top
 
 ## 5. Close and archive
 
-**Before** archiving, close with one line: that cleanup is done and where the work landed. Add only what a later reader needs and can't easily find: what was kept or skipped and why (the children's too), items filed (#N), project rules written (their file), anything left for the user. Leave out what was removed and what went as expected. With `--from-parent`, also send it to the parent with your messaging tool (a `conduct` worker tags it `[CLEANED]`).
+**Before** archiving, close with one line: that cleanup is done and where the work landed. Add only what a later reader needs and can't easily find: what was kept or skipped and why (the children's too), items filed (#N), project rules written (their file), anything left for the user. Leave out what was removed and what went as expected. With `from-parent`, also send it to the parent with your messaging tool (a `conduct` worker tags it `[CLEANED]`).
 
 Then archive this session (reason: "cleanup complete"). If that's refused, say why and what to do.
