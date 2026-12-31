@@ -30,7 +30,7 @@ const DIR = join(HOME, 'loadgate');
 const CONFIG = join(DIR, 'config.json'), STATE = join(DIR, 'state.json'), HISTORY = join(DIR, 'history.jsonl'), LOCK = join(DIR, 'state.lock');
 const RES = ['cpu', 'ram', 'gpu', 'disk'];
 const TICK_MS = 2000, UNKNOWN_EST_MIN = 10, HISTORY_MAX_KB = 1024, PASS_OVERS = 3, BUSY_LIMIT_MS = 10 * 60000;
-const PAGE_PORT = 47800, PAGE_IDLE_MS = 60 * 60000, PAGE_RECENT = 10;
+const PAGE_PORT = 47800, PAGE_IDLE_MS = 60 * 60000;
 const EXIT_MAX_WAIT = 75, EXIT_SLEPT = 76, EXIT_CANCELLED = 77, EXIT_STOPPED = 124;
 // When a run is stopped: at `timesEstimate` times its estimate but at least `extraMinutes` past it, or at `noEstimateMinutes`.
 const STOP_AFTER = { timesEstimate: 4, extraMinutes: 10, noEstimateMinutes: 240 };
@@ -1008,7 +1008,7 @@ async function cmdPage() {
     die('the page did not start', 1);
 }
 async function pageServer() {
-    const html = readFileSync(PAGE_FILE), meter = new CpuMeter(), recent = { size: -1, rows: [] };
+    const html = readFileSync(PAGE_FILE), meter = new CpuMeter(), past = { size: -1, rows: [] };
     let idle = 0, port = null;
     const server = createServer((req, res) => {
         const send = (status, type, body) => {
@@ -1034,11 +1034,12 @@ async function pageServer() {
             return;
         }
         if (req.method !== 'GET') return send(405, 'text/plain', 'only GET');
-        if (req.url === '/pid') return send(200, 'text/plain', String(process.pid));
-        if (req.url !== '/' && req.url !== '/data') return send(404, 'text/plain', 'not found');
+        const [path, query] = req.url.split('?');
+        if (path === '/pid') return send(200, 'text/plain', String(process.pid));
+        if (!['/', '/data', '/history'].includes(path)) return send(404, 'text/plain', 'not found');
         idle = 0;
-        if (req.url === '/') return send(200, 'text/html', html);
-        try { send(200, 'application/json', JSON.stringify(pageData(meter, recent))); }
+        if (path === '/') return send(200, 'text/html', html);
+        try { send(200, 'application/json', JSON.stringify(path === '/data' ? pageData(meter) : pageHistory(past, Number(new URLSearchParams(query).get('limit'))))); }
         catch (e) { send(503, 'text/plain', e.message); }
     });
     const listen = p => new Promise((ok, fail) => {
@@ -1078,21 +1079,26 @@ function pageChange({ id, running: shownRunning, cancel, priority, passOvers, ..
         return changeRequests(st, [id], change, () => false, true, cfg).error ?? null;
     });
 }
-// What the page shows; no commands or session ids.
-function pageData(meter, recent) {
-    const cfg = loadConfig(), st = readState(), fc = forecast(st, cfg), queue = order(st), rd = freshReadings(st);
-    const cpuIdle = meter.idle(), ram = freeRamGB(), totalRam = round1(totalmem() / 2 ** 30), live = { ram, cpuIdle, readings: rd };
-    const inUse = { cpu: cpuIdle == null ? null : round1(100 - cpuIdle), ram: round1(totalRam - ram), gpu: rd?.gpu ?? null, disk: rd?.disk ?? null };
-    const size = statSync(HISTORY, { throwIfNoEntry: false })?.size ?? 0;
-    if (size !== recent.size) {
-        recent.rows = readHistory().slice(-PAGE_RECENT).reverse().map(h => ({
+const historySize = () => statSync(HISTORY, { throwIfNoEntry: false })?.size ?? 0;
+// The newest `limit` finished runs for the page, and how many there are; no commands. `past` keeps them all until the file changes.
+function pageHistory(past, limit) {
+    const size = historySize();
+    if (size !== past.size) {
+        past.rows = readHistory().reverse().map(h => ({
             at: Date.parse(h.at), label: h.label, minutes: h.minutes, est: h.est ?? null, waited: h.waited, exit: h.exit,
             stopped: h.exit === EXIT_STOPPED, cancelled: !!h.cancelled, folder: [basename(h.project), h.dir].filter(Boolean).join('/'),
         }));
-        recent.size = size;
+        past.size = size;
     }
+    return { total: past.rows.length, runs: past.rows.slice(0, limit) };
+}
+// What the page shows of the queue; no commands or session ids. `historySize` tells the page when to ask for the finished runs again.
+function pageData(meter) {
+    const cfg = loadConfig(), st = readState(), fc = forecast(st, cfg), queue = order(st), rd = freshReadings(st);
+    const cpuIdle = meter.idle(), ram = freeRamGB(), totalRam = round1(totalmem() / 2 ** 30), live = { ram, cpuIdle, readings: rd };
+    const inUse = { cpu: cpuIdle == null ? null : round1(100 - cpuIdle), ram: round1(totalRam - ram), gpu: rd?.gpu ?? null, disk: rd?.disk ?? null };
     return {
-        now: now(), awake: awakeText(st, cfg), recent: recent.rows,
+        now: now(), awake: awakeText(st, cfg), historySize: historySize(),
         presets: Object.fromEntries(Object.entries(cfg.presets).filter(([, p]) => !p.exclusive).map(([name, p]) => [name, Object.fromEntries(RES.map(r => [r, Math.min(p[r], cfg.capacity[r])]))])),
         load: RES.map(r => ({
             name: r, capacity: cfg.capacity[r], declared: round1(running(st).reduce((s, e) => s + (e.demand[r] ?? 0), 0)),

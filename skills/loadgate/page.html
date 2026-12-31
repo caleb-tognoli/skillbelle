@@ -63,14 +63,16 @@ dialog h2 { margin: 0; overflow-wrap: anywhere; }
 .field label { flex: none; width: 84px; }
 .field input, .field select { width: 96px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); color: var(--text); font: inherit; }
 .field #edit-label { flex: 1; min-width: 0; }
-dialog button { padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--text); font: inherit; cursor: pointer; }
-dialog button:hover { background: var(--track); }
+dialog button, #more { padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+dialog button:hover, #more:hover { background: var(--track); }
 dialog button:disabled { opacity: .5; cursor: default; }
 #edit-error { color: var(--critical); }
 #edit-error:not(:empty) { margin-top: 12px; }
 .actions { display: flex; gap: 8px; margin-top: 20px; }
 #edit-cancel { margin-right: auto; color: var(--critical); }
 #edit-save { font-weight: 600; }
+#older { display: flex; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+#older[hidden] { display: none; }
 .over { color: var(--text); font-weight: 600; }
 .icon-bad { color: var(--critical); } .icon-good { color: var(--good); }
 .axis { position: relative; height: 16px; }
@@ -98,13 +100,16 @@ td.c-line { position: relative; }
         <span id="awake" class="muted"></span>
         <span id="link" class="muted" role="status"></span>
     </header>
-    <nav><a href="#">Queue</a><a href="#finished">Finished lately</a></nav>
+    <nav><a href="#">Queue</a><a href="#history">History</a></nav>
     <div id="tab-queue">
         <section id="load" aria-label="Machine load"></section>
         <section id="queue" aria-label="Queue"></section>
     </div>
-    <div id="tab-finished" hidden>
-        <section id="recent" aria-label="Finished lately"></section>
+    <div id="tab-history" hidden>
+        <section aria-label="History">
+            <div id="runs"></div>
+            <div id="older" hidden><button type="button" id="more">Show more</button><span id="count" class="muted"></span></div>
+        </section>
     </div>
 </main>
 <dialog id="edit" aria-labelledby="edit-title">
@@ -164,7 +169,9 @@ const span = ms => {
 };
 const clock = ms => {
     const d = new Date(ms), p = n => String(n).padStart(2, '0');
-    const day = d.toDateString() === new Date().toDateString() ? '' : `${d.toLocaleDateString('en', { weekday: 'short' })} `;
+    // The weekday alone is clear only within a week.
+    const far = Math.abs(Date.now() - ms) > 6 * 24 * 3600000;
+    const day = d.toDateString() === new Date().toDateString() ? '' : `${d.toLocaleDateString('en-GB', far ? { day: 'numeric', month: 'short' } : { weekday: 'short' })} `;
     return `${day}${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 const pct = (v, max) => `${Math.min(100, Math.max(0, 100 * v / (max || 1)))}%`;
@@ -221,17 +228,36 @@ function renderQueue(d) {
             h('th', { class: 'c-time' }, 'Time'), h('th', { class: 'c-why' }, 'Status'), h('th', { class: 'c-edit' }))),
         h('tbody', {}, d.entries.map(row))));
 }
-function renderRecent(d) {
+function renderHistory(d) {
     const row = r => h('tr', {},
         h('td', { class: 'nowrap' }, clock(r.at)),
         h('td', {}, r.label, h('small', {}, r.folder)),
         h('td', { class: 'nowrap' }, `${r.minutes}m`, r.est == null ? null : h('small', {}, `estimated ${r.est}m`)),
         h('td', { class: 'nowrap c-opt' }, `${r.waited}m`),
         h('td', { class: 'nowrap' }, r.cancelled ? 'cancelled' : r.exit === 0 ? [h('span', { class: 'icon-good' }, '✓ '), 'ok'] : [h('span', { class: 'icon-bad' }, '✕ '), r.stopped ? 'stopped, too long' : `exit ${r.exit}`]));
-    show('recent', d.recent.length
-        ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Ended'), h('th', {}, 'Request'), h('th', {}, 'Took'), h('th', { class: 'c-opt' }, 'Waited'), h('th', {}, 'Result'))), h('tbody', {}, d.recent.map(row)))
+    $('older').hidden = d.runs.length >= d.total;
+    $('count').textContent = `${d.runs.length} of ${d.total}`;
+    show('runs', d.runs.length
+        ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Ended'), h('th', {}, 'Request'), h('th', {}, 'Took'), h('th', { class: 'c-opt' }, 'Waited'), h('th', {}, 'Result'))), h('tbody', {}, d.runs.map(row)))
         : h('div', { class: 'muted' }, 'No finished runs yet.'));
 }
+// Asks for the finished runs only while their tab is open, and only when there is something new to show.
+const HISTORY_STEP = 50;
+let historySize = null, historyLimit = HISTORY_STEP, historyShown = null;
+async function updateHistory() {
+    if ($('tab-history').hidden || historySize == null) return;
+    const limit = historyLimit, key = `${historySize} ${limit} ${new Date().toDateString()}`;
+    if (key === historyShown) return;
+    const res = await fetch(`/history?limit=${limit}`, { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) throw new Error(await res.text());
+    const d = await res.json();
+    if (limit !== historyLimit) return;   // "Show more" was used meanwhile
+    renderHistory(d);
+    historyShown = key;
+}
+// The next poll tries again after a failure.
+const tryHistory = () => updateHistory().catch(() => {});
+$('more').addEventListener('click', () => { historyLimit += HISTORY_STEP; tryHistory(); });
 
 // The dialog that edits one request. It stays outside the queue, so updates leave it alone.
 const FIGURES = { cpu: $('edit-cpu'), ram: $('edit-ram'), gpu: $('edit-gpu'), disk: $('edit-disk') };
@@ -317,10 +343,11 @@ $('edit').querySelector('form').addEventListener('submit', ev => {
 
 // The open tab is in the address, so a reload keeps it. The other one is hidden, so the browser's search skips it.
 function showTab() {
-    const finished = location.hash === '#finished';
-    $('tab-queue').hidden = finished;
-    $('tab-finished').hidden = !finished;
-    document.querySelectorAll('nav a').forEach(a => { if ((a.hash === '#finished') === finished) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    const past = location.hash === '#history';
+    $('tab-queue').hidden = past;
+    $('tab-history').hidden = !past;
+    document.querySelectorAll('nav a').forEach(a => { if ((a.hash === '#history') === past) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    tryHistory();
 }
 addEventListener('hashchange', showTab);
 showTab();
@@ -337,8 +364,9 @@ async function poll() {
         $('summary').textContent = `${run} running, ${wait} waiting`;
         document.title = `${run} running, ${wait} waiting - Loadgate`;
         $('awake').textContent = `Machine ${d.awake}`;
-        queue = d.entries; presets = d.presets;
-        renderLoad(d); renderQueue(d); renderRecent(d); updateEdit();
+        queue = d.entries; presets = d.presets; historySize = d.historySize;
+        renderLoad(d); renderQueue(d); updateEdit();
+        await updateHistory();
         lastOk = Date.now();
         $('link').className = 'muted';
         $('link').textContent = `Live, updated ${new Date().toLocaleTimeString('en-GB')}`;

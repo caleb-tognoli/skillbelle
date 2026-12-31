@@ -508,7 +508,8 @@ const tests = {
         check(open() === url && server() === pid, 'a second page started another server');
         m.end('a');
         for (const t0 = Date.now(); (await shown()).entries.length; await sleep(300)) check(Date.now() - t0 < 30000, 'finished runs stay on the page');
-        check((await shown()).recent.map(r => r.label).join() === 'b,a', 'the finished runs are missing');
+        const past = async limit => { const { total, runs } = JSON.parse((await ask(`${url}history?limit=${limit}`)).body); return `${runs.map(r => r.label).join()} of ${total}`; };
+        check(await past(50) === 'b,a of 2' && await past(1) === 'b of 2', `the finished runs: ${await past(50)}; ${await past(1)}`);
         process.kill(pid);
         await until('the server ended', () => !lives(pid));
         const next = open(), nextPid = server();
